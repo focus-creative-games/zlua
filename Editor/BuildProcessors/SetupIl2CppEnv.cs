@@ -59,7 +59,7 @@ namespace ZLua.BuildProcessors
                     "[ZLua] Please install ZLua first via menu 'ZLua/Install...'.");
             }
 
-            // In HybridCLR mode CommonDirs.LocalIl2CppPath already resolves to
+            // In HybridCLR mode CommonPaths.LocalIl2CppPath already resolves to
             // HybridCLR's tree (the single shared tree carrying both overlays), so
             // setting it here is what both packages need.
             string runtimeDir = CommonPaths.LocalIl2CppPath;
