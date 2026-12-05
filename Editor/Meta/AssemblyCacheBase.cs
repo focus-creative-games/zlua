@@ -1,4 +1,4 @@
-﻿// Copyright 2026 Code Philosophy
+// Copyright 2026 Code Philosophy
 //
 // Permission is hereby granted, free of charge, to any person obtaining a copy
 // of this software and associated documentation files (the "Software"), to deal
@@ -40,6 +40,9 @@ namespace ZLua.Meta
         public Dictionary<string, ModuleDefMD> LoadedModules { get; } = new Dictionary<string, ModuleDefMD>();
 
         private readonly List<ModuleDefMD> _loadedModulesIncludeNetstandard = new List<ModuleDefMD>();
+
+        private readonly Dictionary<string, KeyValuePair<ModuleDefMD, string>> _assemblyDefinitions =
+            new Dictionary<string, KeyValuePair<ModuleDefMD, string>>(StringComparer.Ordinal);
 
         protected AssemblyCacheBase(IAssemblyResolver assemblyResolver)
         {
@@ -87,6 +90,14 @@ namespace ZLua.Meta
             //Debug.Log($"do load module:{dllPath}");
             ModuleDefMD mod = ModuleDefMD.Load(File.ReadAllBytes(dllPath), _modCtx);
             mod.EnableTypeDefFindCache = true;
+            string assemblyName = mod.Assembly.Name;
+            if (_assemblyDefinitions.TryGetValue(assemblyName, out var existing) && existing.Key.Mvid != mod.Mvid)
+            {
+                mod.Dispose();
+                throw new InvalidOperationException("Ambiguous assembly name for bridge generation: "
+                    + assemblyName + " in " + existing.Value + " and " + dllPath);
+            }
+            _assemblyDefinitions[assemblyName] = new KeyValuePair<ModuleDefMD, string>(mod, dllPath);
             _asmResolver.AddToCache(mod);
             _loadedModulesIncludeNetstandard.Add(mod);
             return mod;

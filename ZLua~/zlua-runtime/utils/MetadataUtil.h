@@ -32,7 +32,7 @@ namespace zlua
 {
 class MetadataUtil
 {
-  public:
+public:
     static void Initialize();
     static const Il2CppAssembly* ResolveAssembly(const char* luaAssemblyName);
     static Il2CppClass* ResolveType(const Il2CppAssembly* assembly, const char* typeName);
@@ -58,6 +58,10 @@ class MetadataUtil
     /// Match name + parameter signature; ignores static vs instance.
     static const MethodInfo* FindMethodByParameterSignature(Il2CppClass* klass, const char* name, const char* parameterSignature);
     static const MethodInfo* FindMethodByParameterSignature(Il2CppClass* klass, const char* name, const char* parameterSignature, bool isStatic);
+    static void AppendBridgeTypeIdentity(const Il2CppType* type, std::string& result);
+
+    // Appends without clearing the caller-owned buffer.
+    static void AppendLuaFullName(const Il2CppType* type, std::string& result);
     static std::string GetLuaFullName(Il2CppClass* klass);
     static std::string GetLuaFullName(const Il2CppType* type);
     static std::string GetSignatureTypeName(Il2CppClass* klass);
@@ -67,6 +71,8 @@ class MetadataUtil
     static void CreateDelegateInvokeSignature(const MethodInfo* method, std::string& result);
     static void CreateMethodParameterSignatureOnly(const MethodInfo* method, std::string& signature);
     static std::string CreateMethodParameterSignatureOnly(const MethodInfo* method);
+    // Clears and rewrites the caller-owned buffer.
+    static void FormatParameterSignature(const MethodInfo* method, std::string& signature);
     static std::string FormatParameterSignature(const MethodInfo* method);
     static std::string BuildParameterSignature(const Il2CppType** parameterTypes, int count);
     static const char* GetTypeFullName(Il2CppClass* klass);
@@ -253,8 +259,7 @@ class MetadataUtil
 
     static int32_t GetMethodGenericParameterCount(const MethodInfo* method)
     {
-        return method->is_inflated ? method->genericMethod->context.method_inst->type_argc
-                                   : il2cpp::vm::MetadataCache::GetGenericContainerCount(method->genericContainerHandle);
+        return method->is_inflated ? method->genericMethod->context.method_inst->type_argc : il2cpp::vm::MetadataCache::GetGenericContainerCount(method->genericContainerHandle);
     }
 
     /// True when typeArgs satisfy the open method's generic parameter constraints (class / struct / new() / type bounds).

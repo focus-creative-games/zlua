@@ -1,4 +1,4 @@
-﻿// Copyright 2026 Code Philosophy
+// Copyright 2026 Code Philosophy
 //
 // Permission is hereby granted, free of charge, to any person obtaining a copy
 // of this software and associated documentation files (the "Software"), to deal
@@ -59,72 +59,20 @@ namespace ZLua.Utils
 
         public static string CreateUniqueName(MethodDef method, List<TypeSig> klassInst, List<TypeSig> methodInst)
         {
-            string baseName = $"{method.DeclaringType.FullName}_{method.Name}";
-
-            StringBuilder sb = new StringBuilder();
-            sb.Append(method.FullName);
-            if (klassInst != null)
-            {
-                sb.Append("<<");
-                foreach (var type in klassInst)
-                {
-                    sb.Append(type.FullName);
-                    sb.Append(',');
-                }
-                sb.Append(">>");
-            }
-            if (methodInst != null)
-            {
-                sb.Append('<');
-                foreach (var type in methodInst)
-                {
-                    sb.Append(type.FullName);
-                    sb.Append(',');
-                }
-                sb.Append('>');
-            }
-            return EnscapeAsValidCppSymbol(
-                $"{baseName}_{ToMd5Upper(sb.ToString())}");
+            return BridgeIdentity.Symbol("Method", BridgeIdentity.Definition(method.DeclaringType)
+                + BridgeIdentity.Atom(method.Name.String) + method.MDToken.Raw.ToString("X8")
+                + (klassInst == null ? "" : string.Concat(klassInst.Select(BridgeIdentity.Type)))
+                + ";" + (methodInst == null ? "" : string.Concat(methodInst.Select(BridgeIdentity.Type))));
         }
 
         public static string CreateUniqueName(PropertyDef property)
         {
-            string baseName = $"{property.DeclaringType.FullName}_{property.Name}";
-            return EnscapeAsValidCppSymbol($"{baseName}_{ToMd5Upper(property.FullName)}");
+            return BridgeIdentity.Symbol("Property", BridgeIdentity.Type(property.PropertySig.RetType));
         }
 
         public static string CreateUniqueName(TypeSig typeSig)
         {
-            TypeSig t = typeSig.RemovePinnedAndModifiers();
-            StringBuilder sb = new StringBuilder();
-            string baseName;
-
-            switch (t.ElementType)
-            {
-            case ElementType.Class:
-            case ElementType.ValueType:
-            {
-                var typeDef = t.ToTypeDefOrRef().ResolveTypeDefThrow();
-                baseName = typeDef.Name;
-                sb.Append('[').Append(typeDef.Module.Assembly.Name).Append(']').Append(typeDef.FullName);
-                break;
-            }
-            case ElementType.GenericInst:
-            {
-                var gis = t.ToGenericInstSig();
-                TypeDef genericType = gis.GenericType.ToTypeDefOrRef().ResolveTypeDefThrow();
-                baseName = genericType.Name;
-                sb.Append('[').Append(genericType.Module.Assembly.Name).Append(']').Append(genericType.FullName);
-                foreach (var type in gis.GenericArguments)
-                {
-                    sb.Append(GetTypeName(type));
-                }
-                break;
-            }
-            default:
-                throw new CodeGenException($"Unsupported type: {t.ElementType}");
-            }
-            return EnscapeAsValidCppSymbol($"{baseName}_{ToMd5Upper(sb.ToString())}");
+            return BridgeIdentity.Symbol("Struct", CreateShortReducedMarshalTypeName(typeSig));
         }
 
         public static string CreateInternalCallSignature(MethodDef method)
@@ -156,7 +104,7 @@ namespace ZLua.Utils
 
             MethodDesc methodDesc = MethodDesc.CreateMethodDesc(method, klassInst, methodInst, false);
             var sb = new StringBuilder();
-            sb.Append(CreateCanonicalTypeName(methodDesc.ReturnInfo.type));
+            sb.Append(BridgeIdentity.Type(methodDesc.ReturnInfo.type));
             sb.Append('(');
             int index = 0;
             foreach (var param in methodDesc.ParamInfos)
@@ -165,17 +113,21 @@ namespace ZLua.Utils
                 {
                     sb.Append(',');
                 }
-                sb.Append(CreateCanonicalTypeName(param.type));
+                sb.Append(BridgeIdentity.Type(param.type));
                 ++index;
             }
             sb.Append(')');
             return sb.ToString();
         }
 
-        static string ToMd5Upper(string input)
+        public static string ToMd5Upper(string input)
         {
             byte[] bytes = Encoding.UTF8.GetBytes(input);
-            byte[] hash = MD5.Create().ComputeHash(bytes);
+            byte[] hash;
+            using (var md5 = MD5.Create())
+            {
+                hash = md5.ComputeHash(bytes);
+            }
             var sb = new StringBuilder(hash.Length * 2);
             foreach (byte b in hash)
             {
@@ -395,7 +347,7 @@ namespace ZLua.Utils
 
         private static string CreateShortReducedStructMarshalTypeName(TypeDef typeDef)
         {
-            return $"${typeDef.FullName.Replace('/', '+')}";
+            return "$" + BridgeIdentity.Definition(typeDef);
         }
 
         public static string CreateShortReducedMarshalTypeName(TypeSig typeSig)

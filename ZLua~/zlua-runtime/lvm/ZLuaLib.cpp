@@ -75,8 +75,7 @@ static Il2CppClass* ResolveTypeArg(lua_State* L, int index)
     if (lua_type(L, index) == LUA_TUSERDATA)
     {
         ZLuaObjectUserData* ud = (ZLuaObjectUserData*)lua_touserdata(L, index);
-        if (ud != nullptr && ud->header.kind == UserDataKind::ByObj && ud->obj != nullptr
-            && il2cpp::vm::Object::IsInst(ud->obj, il2cpp_defaults.systemtype_class) != nullptr)
+        if (ud != nullptr && ud->header.kind == UserDataKind::ByObj && ud->obj != nullptr && il2cpp::vm::Object::IsInst(ud->obj, il2cpp_defaults.systemtype_class) != nullptr)
         {
             return il2cpp::vm::Class::FromSystemType(reinterpret_cast<Il2CppReflectionType*>(ud->obj));
         }
@@ -136,8 +135,7 @@ static int ZLuaCast(lua_State* L)
 
     if (!il2cpp::vm::Class::IsAssignableFrom(targetType, obj->klass))
     {
-        LuaException::ThrowFormat("zlua.cast failed: %s.%s is not assignable to %s.%s", obj->klass->namespaze, obj->klass->name, targetType->namespaze,
-                                  targetType->name);
+        LuaException::ThrowFormat("zlua.cast failed: %s.%s is not assignable to %s.%s", obj->klass->namespaze, obj->klass->name, targetType->namespaze, targetType->name);
     }
 
     ObjectMarshal::Push(L, obj, targetType);
@@ -198,7 +196,7 @@ static int ZLuaCreateSignature(lua_State* L)
         Il2CppClass* klass = ResolveTypeArg(L, i);
         if (klass == nullptr)
             LuaException::ThrowFormat("zlua.signature arg %d is not a type", i);
-        signature += MetadataUtil::GetSignatureTypeName(klass);
+        MetadataUtil::AppendLuaFullName(&klass->byval_arg, signature);
     }
     signature.push_back(')');
     lua_pushstring(L, signature.c_str());
@@ -410,12 +408,10 @@ static int InternClosedGenericMethodClosure(lua_State* L, const MethodInfo* open
 {
     if (!MetadataUtil::MethodGenericTypeArgsSatisfyConstraints(openMethod, typeArgs.data(), (uint32_t)typeArgs.size()))
     {
-        LuaException::Throw(
-            "zlua.inflate MakeGenericMethod failed: GenericArguments must match the GenericParameterAttributes of the generic definition.");
+        LuaException::Throw("zlua.inflate MakeGenericMethod failed: GenericArguments must match the GenericParameterAttributes of the generic definition.");
     }
 
-    const int closureRef = MetaBinding::InternClosedGenericMethod(L, openMethod, binding, isStatic, isByVal, typeArgs.data(),
-                                                                  (uint32_t)typeArgs.size());
+    const int closureRef = MetaBinding::InternClosedGenericMethod(L, openMethod, binding, isStatic, isByVal, typeArgs.data(), (uint32_t)typeArgs.size());
     LuaUtil::PushRef(L, closureRef);
     return 1;
 }
@@ -460,8 +456,8 @@ static int ZLuaInflate(lua_State* L)
     bool isByVal = false;
     if (!MetaBinding::TryFindOpenGenericMethod(L, ownerKlass, nameOrSignature, typeArgCount, &openMethod, &isStatic, &isByVal))
     {
-        LuaException::ThrowFormat("zlua.inflate: no open generic method '%s' with %d type arg(s) on %s",
-                                  nameOrSignature, typeArgCount, MetadataUtil::GetLuaFullName(ownerKlass).c_str());
+        LuaException::ThrowFormat("zlua.inflate: no open generic method '%s' with %d type arg(s) on %s", nameOrSignature, typeArgCount,
+                                  MetadataUtil::GetLuaFullName(ownerKlass).c_str());
     }
 
     TypeBinding* binding = MetaBinding::EnsureBinding(L, ownerKlass);
@@ -517,21 +513,21 @@ static bool IsBlittablePrimitiveElementType(const Il2CppType* elementType)
 {
     switch (elementType->type)
     {
-        case IL2CPP_TYPE_BOOLEAN:
-        case IL2CPP_TYPE_CHAR:
-        case IL2CPP_TYPE_I1:
-        case IL2CPP_TYPE_U1:
-        case IL2CPP_TYPE_I2:
-        case IL2CPP_TYPE_U2:
-        case IL2CPP_TYPE_I4:
-        case IL2CPP_TYPE_U4:
-        case IL2CPP_TYPE_I8:
-        case IL2CPP_TYPE_U8:
-        case IL2CPP_TYPE_R4:
-        case IL2CPP_TYPE_R8:
-            return true;
-        default:
-            return false;
+    case IL2CPP_TYPE_BOOLEAN:
+    case IL2CPP_TYPE_CHAR:
+    case IL2CPP_TYPE_I1:
+    case IL2CPP_TYPE_U1:
+    case IL2CPP_TYPE_I2:
+    case IL2CPP_TYPE_U2:
+    case IL2CPP_TYPE_I4:
+    case IL2CPP_TYPE_U4:
+    case IL2CPP_TYPE_I8:
+    case IL2CPP_TYPE_U8:
+    case IL2CPP_TYPE_R4:
+    case IL2CPP_TYPE_R8:
+        return true;
+    default:
+        return false;
     }
 }
 
@@ -563,8 +559,8 @@ static int ZLuaToBytes(lua_State* L)
 
     Il2CppClass* arrayKlass = obj->klass;
     if (arrayKlass == nullptr || arrayKlass->byval_arg.type != IL2CPP_TYPE_SZARRAY || arrayKlass->rank != 1)
-        LuaException::ThrowFormat("zlua argument mismatch: zlua.to_bytes expects szarray, got: %s.%s",
-                                  arrayKlass ? arrayKlass->namespaze : "?", arrayKlass ? arrayKlass->name : "?");
+        LuaException::ThrowFormat("zlua argument mismatch: zlua.to_bytes expects szarray, got: %s.%s", arrayKlass ? arrayKlass->namespaze : "?",
+                                  arrayKlass ? arrayKlass->name : "?");
 
     Il2CppClass* elementKlass = arrayKlass->element_class;
     if (elementKlass == nullptr)
@@ -572,8 +568,7 @@ static int ZLuaToBytes(lua_State* L)
 
     il2cpp::vm::Class::Init(elementKlass);
     if (!il2cpp::vm::Class::IsBlittable(elementKlass))
-        LuaException::ThrowFormat("zlua argument mismatch: element type is not blittable: %s",
-                                  MetadataUtil::GetTypeFullName(elementKlass));
+        LuaException::ThrowFormat("zlua argument mismatch: element type is not blittable: %s", MetadataUtil::GetTypeFullName(elementKlass));
 
     Il2CppArray* array = (Il2CppArray*)obj;
     const uint32_t byteLength = il2cpp::vm::Array::GetByteLength(array);

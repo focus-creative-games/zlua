@@ -163,6 +163,7 @@ namespace ZLua.CppCodeGen
                 {
                     continue;
                 }
+                binding.uniqueName = BridgeIdentity.Symbol("Delegate", binding.stubName);
                 effectiveBindings.Add(binding);
             }
 
@@ -277,7 +278,7 @@ namespace ZLua.CppCodeGen
             writer.IncreaseIndent();
             foreach (var binding in bindings)
             {
-                writer.WriteLine($"{{ \"{binding.stubName}\", ({ConstStrings.typeIl2CppMethodPointer}){binding.InvokeImplMethodName} }},");
+                writer.WriteLine($"{{ {BridgeIdentity.CppLiteral(binding.stubName)}, ({ConstStrings.typeIl2CppMethodPointer}){binding.InvokeImplMethodName} }},");
             }
             writer.WriteLine($"{{ nullptr, nullptr }},");
             writer.DecreaseIndent();

@@ -1,4 +1,4 @@
-﻿// Copyright 2026 Code Philosophy
+// Copyright 2026 Code Philosophy
 //
 // Permission is hereby granted, free of charge, to any person obtaining a copy
 // of this software and associated documentation files (the "Software"), to deal
@@ -138,7 +138,7 @@ namespace ZLua.CppCodeGen
             List<MethodBindingInfo> originalBindings = analyzer.Collect(_assemblyCache, _assemblyNames);
             var sortedBindings = originalBindings.Select(b => (b, $"{b.methodDef.DeclaringType.FullName}.{b.methodDef.Name}"))
             .OrderBy(x => x.Item2).Select(x => x.Item1).ToList();
-                        var effectiveBindings = new List<MethodBindingInfo>();
+            var effectiveBindings = new List<MethodBindingInfo>();
             var uniqueStubNames = new HashSet<string>();
             foreach (var binding in sortedBindings)
             {
@@ -150,6 +150,7 @@ namespace ZLua.CppCodeGen
                 {
                     continue;
                 }
+                binding.uniqueName = BridgeIdentity.Symbol("Method", binding.stubName);
                 effectiveBindings.Add(binding);
             }
 
@@ -298,7 +299,7 @@ namespace ZLua.CppCodeGen
             writer.IncreaseIndent();
             foreach (var binding in bindings)
             {
-                writer.WriteLine($"{{ \"{binding.stubName}\", {binding.BridgeMethodName}, }},");
+                writer.WriteLine($"{{ {BridgeIdentity.CppLiteral(binding.stubName)}, {binding.BridgeMethodName}, }},");
             }
             writer.WriteLine("{ nullptr, nullptr },");
             writer.DecreaseIndent();

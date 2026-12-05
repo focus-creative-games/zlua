@@ -1,4 +1,4 @@
-﻿// Copyright 2026 Code Philosophy
+// Copyright 2026 Code Philosophy
 //
 // Permission is hereby granted, free of charge, to any person obtaining a copy
 // of this software and associated documentation files (the "Software"), to deal
@@ -98,7 +98,7 @@ namespace ZLua.CppCodeGen
                             propertyDef = propertyDef,
                             retType = propertyDef.PropertySig.RetType,
                             uniqueName = NameUtil.CreateUniqueName(propertyDef),
-                            stubName = retType.FullName,
+                            stubName = BridgeIdentity.Type(retType),
                         });
                     }
                 }
@@ -167,12 +167,12 @@ namespace ZLua.CppCodeGen
             writer.IncreaseIndent();
 
             var forwardDeclareStructsGenerator = new ForwardDeclareStructsCodeGen();
-            var uniqueRetTypes = new HashSet<TypeSig>(TypeEqualityComparer.Instance);
+            var uniqueKeys = new HashSet<string>(StringComparer.Ordinal);
 
             var effectiveBindings = new List<PropertyBindingInfo>();
             foreach (var binding in sortedBindings)
             {
-                if (!uniqueRetTypes.Add(binding.retType))
+                if (!uniqueKeys.Add(binding.stubName))
                 {
                     continue;
                 }
@@ -196,7 +196,7 @@ namespace ZLua.CppCodeGen
         private void GenerateStaticGetterFunction(CodeWriter writer, PropertyBindingInfo binding)
         {
             string retTypeName = NameUtil.GetTypeName(binding.retType);
-            
+
             writer.WriteLine($"static void {binding.StaticGetterMethodName}(lua_State* L, void* target /* nullptr */, {ConstStrings.typeMethodInfo} method, {ConstStrings.typeConstPropertyMarshalCtxPtr} ctx)");
             writer.WriteLine("{");
             writer.IncreaseIndent();
@@ -229,7 +229,7 @@ namespace ZLua.CppCodeGen
         private void GenerateInstanceGetterFunction(CodeWriter writer, PropertyBindingInfo binding)
         {
             string retTypeName = NameUtil.GetTypeName(binding.retType);
-            
+
             writer.WriteLine($"static void {binding.InstanceGetterMethodName}(lua_State* L, void* target, {ConstStrings.typeMethodInfo} method, {ConstStrings.typeConstPropertyMarshalCtxPtr} ctx)");
             writer.WriteLine("{");
             writer.IncreaseIndent();
@@ -272,7 +272,7 @@ namespace ZLua.CppCodeGen
             writer.IncreaseIndent();
             foreach (var binding in bindings)
             {
-                writer.WriteLine($"{{ \"{binding.stubName}\", {binding.StaticGetterMethodName}, {binding.StaticSetterMethodName}, {binding.InstanceGetterMethodName}, {binding.InstanceSetterMethodName}, }},");
+                writer.WriteLine($"{{ {BridgeIdentity.CppLiteral(binding.stubName)}, {binding.StaticGetterMethodName}, {binding.StaticSetterMethodName}, {binding.InstanceGetterMethodName}, {binding.InstanceSetterMethodName}, }},");
             }
             writer.WriteLine($"{{ nullptr, nullptr, nullptr, nullptr, nullptr }},");
             writer.DecreaseIndent();

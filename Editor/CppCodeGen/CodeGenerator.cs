@@ -1,4 +1,4 @@
-﻿// Copyright 2026 Code Philosophy
+// Copyright 2026 Code Philosophy
 //
 // Permission is hereby granted, free of charge, to any person obtaining a copy
 // of this software and associated documentation files (the "Software"), to deal
@@ -20,6 +20,7 @@
 
 using dnlib.DotNet;
 using ZLua.Meta;
+using ZLua.Utils;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -30,13 +31,25 @@ namespace ZLua.CppCodeGen
     {
         public class Options
         {
-            public AssemblyCache AssemblyCache { get; set; }
+            public AssemblyCache AssemblyCache
+            {
+                get; set;
+            }
 
-            public List<string> AssemblyNames { get; set; }
+            public List<string> AssemblyNames
+            {
+                get; set;
+            }
 
-            public string OutputDir { get; set; }
+            public string OutputDir
+            {
+                get; set;
+            }
 
-            public bool Development { get; set; }
+            public bool Development
+            {
+                get; set;
+            }
         }
 
 
@@ -106,6 +119,7 @@ namespace ZLua.CppCodeGen
 
         public void Generate()
         {
+            BridgeIdentity.BeginGeneration();
             Directory.CreateDirectory(_outputDir);
             //PrepareMethodBridges();
             //CollectTypesAndMethods();

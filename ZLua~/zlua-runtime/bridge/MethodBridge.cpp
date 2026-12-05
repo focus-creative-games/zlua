@@ -26,6 +26,8 @@
 #include "../utils/MetadataUtil.h"
 
 #include <cstring>
+#include "vm/Exception.h"
+
 #include <unordered_map>
 
 #include "vm/Reflection.h"
@@ -48,7 +50,10 @@ void MethodBridge::Initialize()
         {
             break;
         }
-        s_name2Invokers.insert({entry.stubName, entry.lua2CsInvoker});
+        if (!s_name2Invokers.emplace(entry.stubName, entry.lua2CsInvoker).second)
+        {
+            il2cpp::vm::Exception::Raise(il2cpp::vm::Exception::GetInvalidOperationException("Duplicate zlua bridge key"));
+        }
     }
 }
 

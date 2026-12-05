@@ -235,6 +235,105 @@ static void BuildLuaFullNameImpl(std::string& str, const Il2CppType* type)
     }
 }
 
+// Internal bridge identity. Keep the grammar in sync with Editor/Utils/BridgeIdentity.cs.
+static void AppendBridgeAtom(std::string& result, const char* value)
+{
+    result += std::to_string(strlen(value));
+    result += ':';
+    result += value;
+}
+
+static void AppendDefinitionName(std::string& result, Il2CppClass* klass)
+{
+    Il2CppClass* declaringType = il2cpp::vm::Class::GetDeclaringType(klass);
+    if (declaringType)
+    {
+        AppendDefinitionName(result, declaringType);
+        result += '+';
+    }
+    else if (*klass->namespaze)
+    {
+        result += klass->namespaze;
+        result += '.';
+    }
+    result += klass->name;
+}
+
+static size_t GetDefinitionNameLength(Il2CppClass* klass)
+{
+    size_t length = strlen(klass->name);
+    while (Il2CppClass* declaringType = il2cpp::vm::Class::GetDeclaringType(klass))
+    {
+        length += 1 + strlen(declaringType->name);
+        klass = declaringType;
+    }
+    if (*klass->namespaze)
+        length += strlen(klass->namespaze) + 1;
+    return length;
+}
+
+static void AppendBridgeDefinition(std::string& result, Il2CppClass* klass)
+{
+    result += 'N';
+    AppendBridgeAtom(result, il2cpp::vm::Image::GetAssembly(klass->image)->aname.name);
+    result += std::to_string(GetDefinitionNameLength(klass));
+    result += ':';
+    AppendDefinitionName(result, klass);
+}
+
+void MetadataUtil::AppendBridgeTypeIdentity(const Il2CppType* type, std::string& result)
+{
+    if (type->byref)
+        result += 'R';
+    switch (type->type)
+    {
+    case IL2CPP_TYPE_SZARRAY:
+        result += 'S';
+        AppendBridgeTypeIdentity(type->data.type, result);
+        break;
+    case IL2CPP_TYPE_ARRAY:
+    {
+        Il2CppClass* klass = il2cpp::vm::Class::FromIl2CppType(type);
+        result += 'A';
+        result += std::to_string(klass->rank);
+        result += ':';
+        AppendBridgeTypeIdentity(&il2cpp::vm::Class::GetElementClass(klass)->byval_arg, result);
+        break;
+    }
+    case IL2CPP_TYPE_PTR:
+        result += 'P';
+        AppendBridgeTypeIdentity(type->data.type, result);
+        break;
+    case IL2CPP_TYPE_FNPTR:
+        // Function pointers are opaque addresses; IL2CPP metadata does not retain their signature.
+        result += 'F';
+        break;
+    case IL2CPP_TYPE_VAR:
+    case IL2CPP_TYPE_MVAR:
+        il2cpp::vm::Exception::Raise(il2cpp::vm::Exception::GetNotSupportedException("Unsupported bridge type identity"));
+        break;
+    default:
+    {
+        Il2CppClass* klass = il2cpp::vm::Class::FromIl2CppType(type);
+        if (klass->generic_class)
+        {
+            result += 'G';
+            AppendBridgeDefinition(result, klass);
+            result += '<';
+            const Il2CppGenericInst* inst = klass->generic_class->context.class_inst;
+            for (uint32_t i = 0; i < inst->type_argc; ++i)
+                AppendBridgeTypeIdentity(inst->type_argv[i], result);
+            result += '>';
+        }
+        else
+        {
+            AppendBridgeDefinition(result, klass);
+        }
+        break;
+    }
+    }
+}
+
 const Il2CppAssembly* MetadataUtil::ResolveAssembly(const char* luaAssemblyName)
 {
     return il2cpp::vm::Assembly::GetLoadedAssembly(luaAssemblyName);
@@ -303,6 +402,11 @@ const MethodInfo* MetadataUtil::FindMethod(Il2CppClass* klass, const char* name,
     return nullptr;
 }
 
+void MetadataUtil::AppendLuaFullName(const Il2CppType* type, std::string& result)
+{
+    BuildLuaFullNameImpl(result, type);
+}
+
 std::string MetadataUtil::GetLuaFullName(Il2CppClass* klass)
 {
     return GetLuaFullName(&klass->byval_arg);
@@ -333,7 +437,7 @@ static void AppendMethodGenericArguments(std::string& name, const MethodInfo* me
         {
             if (i != 0)
                 name += ',';
-            name += MetadataUtil::GetLuaFullName(methodInst->type_argv[i]);
+            BuildLuaFullNameImpl(name, methodInst->type_argv[i]);
         }
         name += '>';
         return;
@@ -372,7 +476,7 @@ std::string MetadataUtil::CreateMethodNameWithParametersAndGenericArguments(cons
             name += ',';
         }
         first = false;
-        name += MetadataUtil::GetLuaFullName(method->parameters[i]);
+        BuildLuaFullNameImpl(name, method->parameters[i]);
     }
     name += ")";
     return name;
@@ -489,12 +593,12 @@ static void AppendShortReducedMarshalTypeName(const Il2CppType* type, std::strin
         result += '$';
         if (klass->generic_class == nullptr)
         {
-            BuildLuaFullNameImpl(result, &klass->byval_arg);
+            AppendBridgeDefinition(result, klass);
         }
         else
         {
             const Il2CppGenericClass* genericClass = klass->generic_class;
-            BuildLuaFullNameImpl(result, genericClass->type);
+            AppendBridgeDefinition(result, klass);
             result += '<';
             for (uint32_t i = 0; i < genericClass->context.class_inst->type_argc; ++i)
             {
@@ -531,13 +635,13 @@ void MetadataUtil::CreateDelegateInvokeSignature(const MethodInfo* method, std::
 {
     IL2CPP_ASSERT(method != nullptr);
     result.clear();
-    BuildLuaFullNameImpl(result, method->return_type);
+    AppendBridgeTypeIdentity(method->return_type, result);
     result += '(';
     for (uint16_t i = 0; i < method->parameters_count; ++i)
     {
         if (i > 0)
             result += ',';
-        BuildLuaFullNameImpl(result, method->parameters[i]);
+        AppendBridgeTypeIdentity(method->parameters[i], result);
     }
     result += ')';
 }
@@ -548,7 +652,7 @@ void MetadataUtil::CreateMethodParameterSignatureOnly(const MethodInfo* method, 
     {
         if (i > 0)
             signature.push_back(',');
-        signature += GetLuaFullName(method->parameters[i]);
+        BuildLuaFullNameImpl(signature, method->parameters[i]);
     }
 }
 
@@ -559,19 +663,21 @@ std::string MetadataUtil::CreateMethodParameterSignatureOnly(const MethodInfo* m
     return signature;
 }
 
-std::string MetadataUtil::FormatParameterSignature(const MethodInfo* method)
+void MetadataUtil::FormatParameterSignature(const MethodInfo* method, std::string& signature)
 {
-    if (method == nullptr || method->parameters_count == 0)
-        return "()";
-
-    std::string signature = "(";
-    for (int i = 0; i < method->parameters_count; ++i)
+    signature.clear();
+    signature.push_back('(');
+    if (method != nullptr)
     {
-        if (i > 0)
-            signature.push_back(',');
-        signature += GetLuaFullName(method->parameters[i]);
+        CreateMethodParameterSignatureOnly(method, signature);
     }
     signature.push_back(')');
+}
+
+std::string MetadataUtil::FormatParameterSignature(const MethodInfo* method)
+{
+    std::string signature;
+    FormatParameterSignature(method, signature);
     return signature;
 }
 
@@ -585,7 +691,7 @@ std::string MetadataUtil::BuildParameterSignature(const Il2CppType** parameterTy
     {
         if (i > 0)
             signature.push_back(',');
-        signature += GetLuaFullName(parameterTypes[i]);
+        BuildLuaFullNameImpl(signature, parameterTypes[i]);
     }
     signature.push_back(')');
     return signature;
@@ -617,6 +723,7 @@ Il2CppClass* MetadataUtil::ResolveTypeFromName(const char* typeFullName)
 
 const MethodInfo* MetadataUtil::FindMethodByParameterSignature(Il2CppClass* klass, const char* name, const char* parameterSignature)
 {
+    static thread_local std::string candidateSignature;
     for (Il2CppClass* cursor = klass; cursor != nullptr; cursor = cursor->parent)
     {
         EnsureMethods(cursor);
@@ -625,7 +732,8 @@ const MethodInfo* MetadataUtil::FindMethodByParameterSignature(Il2CppClass* klas
             const MethodInfo* method = cursor->methods[i];
             if (strcmp(method->name, name) != 0)
                 continue;
-            if (FormatParameterSignature(method) == parameterSignature)
+            FormatParameterSignature(method, candidateSignature);
+            if (candidateSignature == parameterSignature)
                 return method;
         }
     }
@@ -634,6 +742,7 @@ const MethodInfo* MetadataUtil::FindMethodByParameterSignature(Il2CppClass* klas
 
 const MethodInfo* MetadataUtil::FindMethodByParameterSignature(Il2CppClass* klass, const char* name, const char* parameterSignature, bool isStatic)
 {
+    static thread_local std::string candidateSignature;
     for (Il2CppClass* cursor = klass; cursor != nullptr; cursor = cursor->parent)
     {
         EnsureMethods(cursor);
@@ -645,7 +754,8 @@ const MethodInfo* MetadataUtil::FindMethodByParameterSignature(Il2CppClass* klas
             const bool methodIsStatic = (method->flags & METHOD_ATTRIBUTE_STATIC) != 0;
             if (methodIsStatic != isStatic)
                 continue;
-            if (FormatParameterSignature(method) == parameterSignature)
+            FormatParameterSignature(method, candidateSignature);
+            if (candidateSignature == parameterSignature)
                 return method;
         }
     }

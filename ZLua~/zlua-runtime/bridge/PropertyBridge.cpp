@@ -41,6 +41,8 @@
 #include "vm/Method.h"
 #include "metadata/GenericMethod.h"
 
+#include "vm/Exception.h"
+
 #include <unordered_map>
 
 namespace zlua
@@ -717,14 +719,20 @@ void PropertyBridge::Initialize()
         {
             break;
         }
-        s_nameToBridge.insert({bridge->stubName, bridge});
+        if (!s_nameToBridge.emplace(bridge->stubName, bridge).second)
+        {
+            il2cpp::vm::Exception::Raise(il2cpp::vm::Exception::GetInvalidOperationException("Duplicate zlua bridge key"));
+        }
     }
 }
 
 static const PropertyBridgeEntry* GetPropertyBridgeEntry(Il2CppClass* klass)
 {
-    const char* typeFullName = MetadataUtil::GetTypeFullName(klass);
-    auto it = s_nameToBridge.find(typeFullName);
+    // Only metadata construction and lookup occur while this scratch buffer is in use.
+    static thread_local std::string identity;
+    identity.clear();
+    MetadataUtil::AppendBridgeTypeIdentity(&klass->byval_arg, identity);
+    auto it = s_nameToBridge.find(identity.c_str());
     return it != s_nameToBridge.end() ? it->second : nullptr;
 }
 

@@ -633,7 +633,7 @@ static std::string BuildMethodSignatureKey(const MethodInfo* method)
         if (!first)
             name += ',';
         first = false;
-        name += MetadataUtil::GetLuaFullName(method->parameters[i]);
+        MetadataUtil::AppendLuaFullName(method->parameters[i], name);
     }
     name += ')';
     return name;

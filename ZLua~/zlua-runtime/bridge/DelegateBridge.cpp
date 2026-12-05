@@ -35,6 +35,8 @@
 #include "metadata/Il2CppTypeCompare.h"
 #include "vm/Runtime.h"
 
+#include "vm/Exception.h"
+
 #include <unordered_map>
 
 namespace zlua
@@ -50,7 +52,10 @@ void DelegateBridge::Initialize()
         const DelegateBridgeEntry* entry = &delegatebridge::g_delegateBridges[i];
         if (entry->stubName == nullptr)
             break;
-        s_nameToMethodPointer.insert({entry->stubName, entry->methodPointer});
+        if (!s_nameToMethodPointer.emplace(entry->stubName, entry->methodPointer).second)
+        {
+            il2cpp::vm::Exception::Raise(il2cpp::vm::Exception::GetInvalidOperationException("Duplicate zlua bridge key"));
+        }
     }
 }
 
@@ -68,11 +73,10 @@ Il2CppMethodPointer DelegateBridge::Resolve(Il2CppClass* delegateClass)
     // so a delegate *type* first declared in a hot-update assembly has none, and
     // there is no generic fallback for an invoke thunk. Declare the delegate type in
     // an AOT assembly and the hot-update code can still assign methods to it.
-    LuaException::ThrowFormat(
-        "Delegate bridge not found for %s. If this delegate type is declared in a "
-        "hot-update assembly, move its declaration to an AOT assembly: invoke thunks "
-        "are generated at build time and cannot be created for hot-update types.",
-        MetadataUtil::GetTypeFullName(delegateClass));
+    LuaException::ThrowFormat("Delegate bridge not found for %s. If this delegate type is declared in a "
+                              "hot-update assembly, move its declaration to an AOT assembly: invoke thunks "
+                              "are generated at build time and cannot be created for hot-update types.",
+                              MetadataUtil::GetTypeFullName(delegateClass));
 #else
     LuaException::ThrowFormat("Delegate bridge not found for %s", MetadataUtil::GetTypeFullName(delegateClass));
 #endif

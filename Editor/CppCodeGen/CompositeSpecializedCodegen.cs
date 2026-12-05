@@ -163,7 +163,7 @@ namespace ZLua.CppCodeGen
                 return;
             }
 
-            string key = assemblyName + "|" + typeDef.FullName + "|" + info.marshalType;
+            string key = BridgeIdentity.Type(typeDef.ToTypeSig()) + "|" + info.marshalType;
             if (byKey.ContainsKey(key))
             {
                 return;
@@ -179,7 +179,7 @@ namespace ZLua.CppCodeGen
                 MarshalType = info.marshalType,
                 Members = members,
                 CppTypeName = NameUtil.GetTypeName(typeSig),
-                FuncPrefix = "Spec_" + SanitizeFuncName(typeDef.FullName) + "_" + info.marshalType,
+                FuncPrefix = BridgeIdentity.Symbol("Composite", key + string.Concat(info.members.Select(BridgeIdentity.Atom))),
             };
         }
 
@@ -238,29 +238,29 @@ namespace ZLua.CppCodeGen
             TypeSig t = typeSig.RemovePinnedAndModifiers();
             switch (t.ElementType)
             {
-                case ElementType.Boolean:
-                case ElementType.I1:
-                case ElementType.U1:
-                case ElementType.I2:
-                case ElementType.U2:
-                case ElementType.I4:
-                case ElementType.U4:
-                case ElementType.I8:
-                case ElementType.U8:
-                case ElementType.R4:
-                case ElementType.R8:
-                case ElementType.I:
-                case ElementType.U:
-                case ElementType.Char:
-                case ElementType.String:
-                    return true;
-                case ElementType.ValueType:
-                {
-                    TypeDef td = t.ToTypeDefOrRef().ResolveTypeDef();
-                    return td != null && td.IsEnum;
-                }
-                default:
-                    return false;
+            case ElementType.Boolean:
+            case ElementType.I1:
+            case ElementType.U1:
+            case ElementType.I2:
+            case ElementType.U2:
+            case ElementType.I4:
+            case ElementType.U4:
+            case ElementType.I8:
+            case ElementType.U8:
+            case ElementType.R4:
+            case ElementType.R8:
+            case ElementType.I:
+            case ElementType.U:
+            case ElementType.Char:
+            case ElementType.String:
+                return true;
+            case ElementType.ValueType:
+            {
+                TypeDef td = t.ToTypeDefOrRef().ResolveTypeDef();
+                return td != null && td.IsEnum;
+            }
+            default:
+                return false;
             }
         }
 
@@ -577,33 +577,33 @@ namespace ZLua.CppCodeGen
             {
                 switch (c)
                 {
-                    case '\\':
-                        sb.Append("\\\\");
-                        break;
-                    case '"':
-                        sb.Append("\\\"");
-                        break;
-                    case '\n':
-                        sb.Append("\\n");
-                        break;
-                    case '\r':
-                        sb.Append("\\r");
-                        break;
-                    case '\t':
-                        sb.Append("\\t");
-                        break;
-                    default:
-                        if (c < 32 || c > 126)
-                        {
-                            sb.Append("\\x");
-                            sb.Append(((int)c).ToString("x2"));
-                        }
-                        else
-                        {
-                            sb.Append(c);
-                        }
+                case '\\':
+                    sb.Append("\\\\");
+                    break;
+                case '"':
+                    sb.Append("\\\"");
+                    break;
+                case '\n':
+                    sb.Append("\\n");
+                    break;
+                case '\r':
+                    sb.Append("\\r");
+                    break;
+                case '\t':
+                    sb.Append("\\t");
+                    break;
+                default:
+                    if (c < 32 || c > 126)
+                    {
+                        sb.Append("\\x");
+                        sb.Append(((int)c).ToString("x2"));
+                    }
+                    else
+                    {
+                        sb.Append(c);
+                    }
 
-                        break;
+                    break;
                 }
             }
 
