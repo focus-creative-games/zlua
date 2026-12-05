@@ -59,7 +59,7 @@ namespace ZLua.BuildProcessors
 
         private static void CopyLibil2cppToXcodeProj(string pathToBuiltProject)
         {
-            string srcLibil2cppDir = CommonDirs.LocalLibil2cppPath;
+            string srcLibil2cppDir = CommonPaths.LocalLibil2cppPath;
             string destLibil2cppDir = Path.Combine(pathToBuiltProject, "Il2CppOutputProject", "IL2CPP", "libil2cpp");
             DirectoryUtil.RemoveDir(destLibil2cppDir);
             DirectoryUtil.CopyDir(srcLibil2cppDir, destLibil2cppDir, true);
