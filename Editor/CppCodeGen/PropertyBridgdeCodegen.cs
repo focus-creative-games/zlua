@@ -167,12 +167,13 @@ namespace ZLua.CppCodeGen
             writer.IncreaseIndent();
 
             var forwardDeclareStructsGenerator = new ForwardDeclareStructsCodeGen();
-            var uniqueRetTypes = new HashSet<TypeSig>(TypeEqualityComparer.Instance);
-
             var effectiveBindings = new List<PropertyBindingInfo>();
-            foreach (var binding in sortedBindings)
+            foreach (var group in sortedBindings.GroupBy(binding => binding.stubName, StringComparer.Ordinal))
             {
-                if (!uniqueRetTypes.Add(binding.retType))
+                var binding = group.First();
+                // The native lookup uses the type name alone. Leave ambiguous names to the
+                // IL2CPP invoker so each assembly uses the correct value-type layout.
+                if (group.Any(other => !TypeEqualityComparer.Instance.Equals(binding.retType, other.retType)))
                 {
                     continue;
                 }
