@@ -26,6 +26,7 @@
 
 #include "../marshal/DelegateMarshal.h"
 #include "../utils/LuaException.h"
+#include "../utils/LuaStackGuard.h"
 #include "../utils/LuaUtil.h"
 #include "../utils/MetadataUtil.h"
 
@@ -90,11 +91,11 @@ static Il2CppObject* LuaIl2CppAppDomain_GetFunctionInternal(Il2CppReflectionType
         LuaException::Throw("ZLua is not initialized. Call LuaAppDomain.Initialize first.");
     }
 
-    // Load / resolve shared module function ref, then duplicate so LuaMethod dispose cannot unref the cache.
+    // Borrow the shared function on the stack. Pop acquires a private ref only after bridge resolution.
     int sharedRef = LuaGlobalRefs::GetOrCreateModuleFunctionRef(moduleName.c_str(), methodName.c_str());
+    LuaStackGuard guard(L);
     LuaUtil::PushRef(L, sharedRef);
-    int ownedRef = LuaUtil::ToLuaRef(L);
-    return reinterpret_cast<Il2CppObject*>(DelegateMarshal::CreateFromFuncRef(L, delegateClass, ownedRef));
+    return reinterpret_cast<Il2CppObject*>(DelegateMarshal::Pop(L, -1, delegateClass));
 }
 
 void LuaInternalCalls::RegisterCoreInternalCalls()

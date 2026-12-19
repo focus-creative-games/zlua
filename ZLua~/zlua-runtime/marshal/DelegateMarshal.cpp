@@ -169,6 +169,11 @@ const LuaDelegateCtorCache* GetOrCreateLuaDelegateCtor(lua_State* L, Il2CppClass
     if (it != s_luaDelegateCtorByClass.end())
         return it->second;
 
+    // A missing bridge must not consume process metadata or a Lua registry reference.
+    Il2CppMethodPointer invokeImpl = DelegateBridge::Resolve(delegateClass);
+    if (invokeImpl == nullptr)
+        LuaException::ThrowFormat("zlua: delegate bridge resolve failed, class:%s", MetadataUtil::GetTypeFullName(delegateClass));
+
     auto* cache = LuaMetadataAlloc::MallocAnyZeroed<LuaDelegateCtorCache>();
     const MethodInfo* ctor = il2cpp::vm::Class::GetMethodFromName(delegateClass, ".ctor", 2);
     cache->ctorMethod = ctor;
@@ -185,9 +190,7 @@ const LuaDelegateCtorCache* GetOrCreateLuaDelegateCtor(lua_State* L, Il2CppClass
     {
         cache->finalInvokeImpl = cache->originalInvokeMethod;
     }
-    cache->invokeImpl = DelegateBridge::Resolve(delegateClass);
-    if (cache->invokeImpl == nullptr)
-        LuaException::ThrowFormat("zlua: delegate bridge resolve failed, class:%s", MetadataUtil::GetTypeFullName(delegateClass));
+    cache->invokeImpl = invokeImpl;
     s_luaDelegateCtorByClass.insert({delegateClass, cache});
     return cache;
 }
@@ -226,7 +229,7 @@ inline void ConstructDelegate(const MethodInfo* ctor, Il2CppDelegate* delegate, 
     // target); delegate->method = method; delegate->invoke_impl = methodPointer;
 }
 
-Il2CppDelegate* DelegateMarshal::CreateFromFuncRef(lua_State* L, Il2CppClass* delegateClass, int funcRef)
+static Il2CppDelegate* CreateFromFunction(lua_State* L, Il2CppClass* delegateClass, int index)
 {
     const LuaDelegateCtorCache* ctor = GetOrCreateLuaDelegateCtor(L, delegateClass);
 
@@ -234,7 +237,7 @@ Il2CppDelegate* DelegateMarshal::CreateFromFuncRef(lua_State* L, Il2CppClass* de
     LuaMethod* target = reinterpret_cast<LuaMethod*>(il2cpp::vm::Object::New(luaMethodClass));
     target->disposed = false;
     target->domainId = LuaEnv::GetDomainId();
-    target->funcRef = funcRef;
+    target->funcRef = LuaUtil::ToLuaRef(L, index);
     target->methodMarshalCtx = ctor->marshalCtx;
 
     Il2CppDelegate* delegate = reinterpret_cast<Il2CppDelegate*>(il2cpp::vm::Object::New(delegateClass));
@@ -251,12 +254,10 @@ Il2CppDelegate* DelegateMarshal::CreateFromFuncRef(lua_State* L, Il2CppClass* de
 
 Il2CppDelegate* DelegateMarshal::Pop(lua_State* L, int delegateIndex, Il2CppClass* delegateClass)
 {
-    Il2CppClass* luaMethodClass = MetadataUtil::GetLuaMethodClass();
     int type = lua_type(L, delegateIndex);
     if (type == LUA_TFUNCTION)
     {
-        int funcRef = LuaUtil::ToLuaRef(L, delegateIndex);
-        return CreateFromFuncRef(L, delegateClass, funcRef);
+        return CreateFromFunction(L, delegateClass, delegateIndex);
     }
     else if (type == LUA_TUSERDATA)
     {
