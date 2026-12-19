@@ -130,7 +130,10 @@ int LuaGlobalRefs::FindModuleFunctionRef(const char* moduleName, const char* met
 
 int LuaGlobalRefs::GetOrCreateModuleFunctionRef(const char* moduleName, const char* methodName)
 {
-    std::string key = std::string(moduleName) + "::" + methodName;
+    // Both inputs are C strings, so an embedded NUL marks the boundary unambiguously.
+    std::string key(moduleName);
+    key.push_back('\0');
+    key.append(methodName);
     auto it = s_ModuleFunctionRefs.find(key);
     if (it != s_ModuleFunctionRefs.end())
         return it->second;

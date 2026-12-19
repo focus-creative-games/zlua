@@ -37,7 +37,7 @@ namespace ZLua.Lvm
 
         private readonly List<int> _freePendingRefs = new List<int>();
         private readonly Dictionary<string, int> _moduleRefs = new Dictionary<string, int>(StringComparer.Ordinal);
-        private readonly Dictionary<string, int> _moduleFunctionRefs = new Dictionary<string, int>(StringComparer.Ordinal);
+        private readonly Dictionary<(string module, string method), int> _moduleFunctionRefs = new Dictionary<(string, string), int>();
         private IntPtr _state;
         private Func<string, object> _moduleLoader;
         private bool _disposed;
@@ -238,7 +238,7 @@ namespace ZLua.Lvm
         public int GetOrCreateModuleFunctionRef(string moduleName, string methodName)
         {
             LuaMainThread.EnsureMainThread();
-            string key = moduleName + "::" + methodName;
+            var key = (moduleName, methodName);
             if (_moduleFunctionRefs.TryGetValue(key, out int cachedRef))
             {
                 return cachedRef;
