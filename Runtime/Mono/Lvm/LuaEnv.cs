@@ -42,6 +42,7 @@ namespace ZLua.Lvm
         private Func<string, object> _moduleLoader;
         private bool _disposed;
         private int _errorHandlerRef = LuaConsts.LuaNoRef;
+        private int _moduleLookupRef = LuaConsts.LuaNoRef;
         private int _displayStringRef = LuaConsts.LuaNoRef;
         private int _printTracebackRef = LuaConsts.LuaNoRef;
         private bool _printRegistered;
@@ -239,11 +240,31 @@ namespace ZLua.Lvm
             }
 
             int oldTop = LuaDll.lua_gettop(L);
+            LuaPrintBuffer.EnterManagedPcall();
             try
             {
+                // Keep __index inside Lua's protected call, including on LuaJIT.
+                if (_moduleLookupRef == LuaConsts.LuaNoRef)
+                {
+                    if (LuaDllExtension.loadstring(L, "local module, key = ... return module[key]") != 0)
+                    {
+                        throw new LuaScriptException(LuaDllExtension.FormatErrorObject(L, -1));
+                    }
+
+                    _moduleLookupRef = LuaDll.luaL_ref(L, LuaConsts.LuaRegistryIndex);
+                }
+
+                PushErrorHandler(L);
+                LuaDll.lua_rawgeti(L, LuaConsts.LuaRegistryIndex, _moduleLookupRef);
                 LuaDll.lua_rawgeti(L, LuaConsts.LuaRegistryIndex, moduleRef);
-                LuaDataType fieldType = LuaDll.lua_getfield(L, -1, methodName);
-                if (fieldType != LuaDataType.Function)
+                LuaDll.lua_pushstring(L, methodName);
+                if (LuaDll.lua_pcall(L, 2, 1, oldTop + 1) != 0)
+                {
+                    string error = LuaDllExtension.FormatErrorObject(L, -1);
+                    throw new LuaScriptException($"Error resolving Lua function '{moduleName}.{methodName}': {error}");
+                }
+
+                if (LuaDll.lua_type(L, -1) != LuaDataType.Function)
                 {
                     throw new LuaScriptException($"Lua function '{moduleName}.{methodName}' not found.");
                 }
@@ -255,6 +276,7 @@ namespace ZLua.Lvm
             finally
             {
                 LuaDll.lua_settop(L, oldTop);
+                LuaPrintBuffer.LeaveManagedPcall();
             }
         }
 
