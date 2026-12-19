@@ -73,7 +73,7 @@ static il2cpp_array_size_t ResolveFlatIndex(lua_State* L, Il2CppArray* array, in
     if (indexCount != rank)
         luaL_error(L, "zlua: expected %d index argument(s)", rank);
 
-    if (rank == 1)
+    if (array->bounds == nullptr)
     {
         int32_t index = 0;
         if (!TryReadIntIndex(L, indexStart, &index))

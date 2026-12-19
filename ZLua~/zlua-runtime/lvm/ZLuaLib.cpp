@@ -268,7 +268,7 @@ static int ZLuaMakeMdArrayType(lua_State* L)
     if (rank < 1 || rank > maxMdArrayRank)
         LuaException::Throw("zlua.make_mdarray_type rank must be >= 1 && <= 32");
 
-    Il2CppClass* arrayClass = il2cpp::vm::Class::GetArrayClass(elementClass, (uint32_t)rank);
+    Il2CppClass* arrayClass = il2cpp::vm::Class::GetBoundedArrayClass(elementClass, (uint32_t)rank, rank == 1);
     if (arrayClass == nullptr)
         LuaException::Throw("zlua.make_mdarray_type failed");
 
@@ -307,7 +307,7 @@ static int ZLuaNewSzArrayBySzArrayType(lua_State* L)
     Il2CppClass* arrayClass = ResolveTypeArg(L, 1);
     if (arrayClass == nullptr || !IL2CPP_CLASS_IS_ARRAY(arrayClass))
         LuaException::Throw("zlua.new_szarray_by_szarray_type expects szarray type table");
-    if (arrayClass->rank != 1)
+    if (arrayClass->byval_arg.type != IL2CPP_TYPE_SZARRAY)
         LuaException::Throw("zlua.new_szarray_by_szarray_type expects rank-1 array type");
 
     if (!lua_isinteger(L, 2))
@@ -361,7 +361,9 @@ static Il2CppArray* CreateMdArrayInstance(lua_State* L, Il2CppClass* arrayClass,
         lengths[(size_t)i] = (il2cpp_array_size_t)sizes[(size_t)i];
     }
 
-    return il2cpp::vm::Array::NewFull(arrayClass, lengths.data(), bounds.data());
+    // Unity treats an explicit {0} as a vector. A null bounds argument keeps T[*]
+    // and leaves its allocated lower bound at the default zero.
+    return il2cpp::vm::Array::NewFull(arrayClass, lengths.data(), rank == 1 && bounds[0] == 0 ? nullptr : bounds.data());
 }
 
 static int ZLuaNewMdArrayByMdArrayType(lua_State* L)
@@ -393,7 +395,7 @@ static int ZLuaNewMdArrayBySpec(lua_State* L)
     if (rank < 1 || rank > maxMdArrayRank)
         LuaException::Throw("zlua.new_mdarray_by_spec rank must be >= 1 && <= 32");
 
-    Il2CppClass* arrayClass = il2cpp::vm::Class::GetArrayClass(elementClass, (uint32_t)rank);
+    Il2CppClass* arrayClass = il2cpp::vm::Class::GetBoundedArrayClass(elementClass, (uint32_t)rank, rank == 1);
     Il2CppArray* array = CreateMdArrayInstance(L, arrayClass, 2, 3);
     if (array == nullptr)
         LuaException::Throw("zlua.new_mdarray_by_spec failed");
