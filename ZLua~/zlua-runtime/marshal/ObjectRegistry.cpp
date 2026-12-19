@@ -65,8 +65,8 @@ struct ObjectViewKeyEqual
     }
 };
 
-/* C++ map: (obj, view) -> int key in a single weak-values Lua table (no nested tables). */
-static std::unordered_map<ObjectViewKey, int, ObjectViewKeyHash, ObjectViewKeyEqual> s_objectViewRefs;
+// Weak values may disappear before __gc. Keep each key reserved until its owner releases the slot.
+static std::unordered_map<ObjectViewKey, uint32_t, ObjectViewKeyHash, ObjectViewKeyEqual> s_objectViewSlots;
 
 class ObjectSlotRegistry
 {
@@ -172,7 +172,7 @@ static ObjectSlotRegistry s_objectSlots;
 void ObjectRegistry::Initialize(lua_State* L)
 {
     IL2CPP_ASSERT(s_objectCacheRef == LUA_NOREF);
-    IL2CPP_ASSERT(s_objectViewRefs.empty());
+    IL2CPP_ASSERT(s_objectViewSlots.empty());
     /* Slots must be empty (Shutdown clears them); never leave a previous state's GC root. */
     s_objectSlots.Clear();
 
@@ -187,7 +187,7 @@ void ObjectRegistry::Initialize(lua_State* L)
 
 void ObjectRegistry::Shutdown(lua_State* L)
 {
-    s_objectViewRefs.clear();
+    s_objectViewSlots.clear();
     s_objectSlots.Clear();
     if (s_objectCacheRef != LUA_NOREF)
     {
@@ -197,92 +197,27 @@ void ObjectRegistry::Shutdown(lua_State* L)
     }
 }
 
-static void RemoveFromObjectCache(lua_State* L, Il2CppObject* obj, Il2CppClass* viewKlass)
-{
-    if (obj == nullptr || viewKlass == nullptr)
-        return;
-
-    /* A detached cache has no registry entry to update. */
-    if (s_objectCacheRef == LUA_NOREF)
-        return;
-
-    ObjectViewKey key{obj, viewKlass};
-    auto it = s_objectViewRefs.find(key);
-    if (it == s_objectViewRefs.end())
-        return;
-
-    const int cacheKey = it->second;
-    s_objectViewRefs.erase(it);
-
-    lua_rawgeti(L, LUA_REGISTRYINDEX, s_objectCacheRef);
-    luaL_unref(L, -1, cacheKey);
-    lua_pop(L, 1);
-}
-
 static bool TryPushCachedObject(lua_State* L, Il2CppObject* obj, Il2CppClass* viewKlass)
 {
     IL2CPP_ASSERT(s_objectCacheRef != LUA_NOREF);
     IL2CPP_ASSERT(viewKlass != nullptr);
 
     ObjectViewKey key{obj, viewKlass};
-    auto it = s_objectViewRefs.find(key);
-    if (it == s_objectViewRefs.end())
+    auto it = s_objectViewSlots.find(key);
+    if (it == s_objectViewSlots.end())
         return false;
 
     lua_rawgeti(L, LUA_REGISTRYINDEX, s_objectCacheRef);
     lua_rawgeti(L, -1, it->second);
     lua_remove(L, -2); /* drop weak table */
 
-    if (!lua_isuserdata(L, -1))
-    {
-        lua_pop(L, 1);
-        /* Stale entry (value already collected); drop C++ map slot. */
-        const int cacheKey = it->second;
-        s_objectViewRefs.erase(it);
-        lua_rawgeti(L, LUA_REGISTRYINDEX, s_objectCacheRef);
-        luaL_unref(L, -1, cacheKey);
-        lua_pop(L, 1);
-        return false;
-    }
+    ZLuaObjectUserData* ud = lua_type(L, -1) == LUA_TUSERDATA ? (ZLuaObjectUserData*)lua_touserdata(L, -1) : nullptr;
+    if (ud != nullptr && ud->slotIndex == it->second && ud->obj == obj && ud->viewKlass == viewKlass)
+        return true;
 
-    ZLuaObjectUserData* ud = (ZLuaObjectUserData*)lua_touserdata(L, -1);
-    if (ud == nullptr || ud->obj != obj || ud->viewKlass != viewKlass || ud->slotIndex == kInvalidSlotIndex)
-    {
-        lua_pop(L, 1);
-        const int cacheKey = it->second;
-        s_objectViewRefs.erase(it);
-        lua_rawgeti(L, LUA_REGISTRYINDEX, s_objectCacheRef);
-        luaL_unref(L, -1, cacheKey);
-        lua_pop(L, 1);
-        return false;
-    }
-
-    return true;
-}
-
-static void AddToObjectCache(lua_State* L, Il2CppObject* obj, Il2CppClass* viewKlass, int userdataIndex)
-{
-    IL2CPP_ASSERT(s_objectCacheRef != LUA_NOREF);
-    IL2CPP_ASSERT(viewKlass != nullptr);
-
-    const int absUserdataIndex = lua_absindex(L, userdataIndex);
-    ObjectViewKey key{obj, viewKlass};
-
-    auto existing = s_objectViewRefs.find(key);
-    if (existing != s_objectViewRefs.end())
-    {
-        lua_rawgeti(L, LUA_REGISTRYINDEX, s_objectCacheRef);
-        luaL_unref(L, -1, existing->second);
-        lua_pop(L, 1);
-        s_objectViewRefs.erase(existing);
-    }
-
-    lua_rawgeti(L, LUA_REGISTRYINDEX, s_objectCacheRef);
-    lua_pushvalue(L, absUserdataIndex);
-    const int cacheKey = luaL_ref(L, -2);
-    lua_pop(L, 1); /* weak table */
-
-    s_objectViewRefs.insert({key, cacheKey});
+    lua_pop(L, 1);
+    s_objectViewSlots.erase(it);
+    return false;
 }
 
 static void AttachObjectMetatable(lua_State* L, Il2CppClass* viewKlass, int metatableRefIndex)
@@ -324,7 +259,11 @@ void ObjectRegistry::Push(lua_State* L, Il2CppObject* obj, Il2CppClass* viewKlas
     }
 
     AttachObjectMetatable(L, viewKlass, metatableRefIndex);
-    AddToObjectCache(L, obj, viewKlass, -1);
+    lua_rawgeti(L, LUA_REGISTRYINDEX, s_objectCacheRef);
+    lua_pushvalue(L, -2);
+    lua_rawseti(L, -2, ud->slotIndex);
+    lua_pop(L, 1);
+    s_objectViewSlots[ObjectViewKey{obj, viewKlass}] = ud->slotIndex;
 }
 
 Il2CppObject* ObjectRegistry::Pop(lua_State* L, int idx)
@@ -342,13 +281,16 @@ Il2CppObject* ObjectRegistry::Pop(lua_State* L, int idx)
 int ObjectRegistry::OnReleaseObjectUserData(lua_State* L)
 {
     ZLuaObjectUserData* ud = (ZLuaObjectUserData*)lua_touserdata(L, 1);
-    IL2CPP_ASSERT(ud != nullptr);
-    IL2CPP_ASSERT(ud->slotIndex != kInvalidSlotIndex);
+    if (ud == nullptr || ud->slotIndex == kInvalidSlotIndex)
+        return 0;
 
-    Il2CppObject* obj = ud->obj;
-    Il2CppClass* viewKlass = ud->viewKlass;
+    auto it = s_objectViewSlots.find(ObjectViewKey{ud->obj, ud->viewKlass});
+    if (it != s_objectViewSlots.end() && it->second == ud->slotIndex)
+        s_objectViewSlots.erase(it);
+
     s_objectSlots.UnregisterObject(ud->slotIndex);
-    RemoveFromObjectCache(L, obj, viewKlass);
+    ud->slotIndex = kInvalidSlotIndex;
+    ud->obj = nullptr;
     return 0;
 }
 } // namespace zlua

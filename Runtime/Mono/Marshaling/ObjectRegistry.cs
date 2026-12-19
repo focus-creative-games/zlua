@@ -32,7 +32,7 @@ namespace ZLua.Marshaling
         private const uint InvalidSlotIndex = uint.MaxValue;
 
         private static int s_objectCacheRef = LuaConsts.LuaNoRef;
-        private static readonly Dictionary<ObjectViewKey, int> s_objectViewRefs = new Dictionary<ObjectViewKey, int>();
+        private static readonly Dictionary<ObjectViewKey, uint> s_objectViewSlots = new Dictionary<ObjectViewKey, uint>();
         private static readonly ObjectSlotRegistry s_objectSlots = new ObjectSlotRegistry();
         private static readonly LuaCSFunction s_onRelease = OnReleaseObjectUserData;
 
@@ -163,7 +163,7 @@ namespace ZLua.Marshaling
 
         internal static void Shutdown(IntPtr L)
         {
-            s_objectViewRefs.Clear();
+            s_objectViewSlots.Clear();
             s_objectSlots.Clear();
             if (s_objectCacheRef != LuaConsts.LuaNoRef)
             {
@@ -190,16 +190,23 @@ namespace ZLua.Marshaling
                 return;
             }
 
+            uint slotIndex;
             unsafe
             {
                 IntPtr udPtr = LuaDll.lua_newuserdatauv(L, (UIntPtr)sizeof(ZLuaObjectUserData), 0);
                 ZLuaObjectUserData* ud = (ZLuaObjectUserData*)udPtr;
                 ud->Header.Kind = UserDataKind.ByObj;
-                ud->SlotIndex = s_objectSlots.Register(obj, viewType);
+                slotIndex = s_objectSlots.Register(obj, viewType);
+                ud->SlotIndex = slotIndex;
             }
 
             AttachObjectMetatable(L, viewType, metatableRefIndex);
-            AddToObjectCache(L, obj, viewType, -1);
+            // Lua can clear weak values before __gc. Only the slot owner can recycle its key.
+            LuaDll.lua_rawgeti(L, LuaConsts.LuaRegistryIndex, s_objectCacheRef);
+            LuaDll.lua_pushvalue(L, -2);
+            LuaDll.lua_rawseti(L, -2, slotIndex);
+            LuaDll.lua_pop(L, 1);
+            s_objectViewSlots[new ObjectViewKey(obj, viewType)] = slotIndex;
         }
 
         internal static object Pop(IntPtr L, int idx)
@@ -275,10 +282,19 @@ namespace ZLua.Marshaling
                     return 0;
                 }
 
-                ObjectSlot slot = s_objectSlots.Get(ud->SlotIndex);
-                s_objectSlots.Unregister(ud->SlotIndex);
+                uint slotIndex = ud->SlotIndex;
+                ObjectSlot slot = s_objectSlots.Get(slotIndex);
+                if (slot.Obj != null)
+                {
+                    ObjectViewKey key = new ObjectViewKey(slot.Obj, slot.ViewType);
+                    if (s_objectViewSlots.TryGetValue(key, out uint current) && current == slotIndex)
+                    {
+                        s_objectViewSlots.Remove(key);
+                    }
+                }
+
                 ud->SlotIndex = InvalidSlotIndex;
-                RemoveFromObjectCache(L, slot.Obj, slot.ViewType);
+                s_objectSlots.Unregister(slotIndex);
             }
 
             return 0;
@@ -308,88 +324,31 @@ namespace ZLua.Marshaling
             LuaDll.lua_setmetatable(L, -2);
         }
 
-        private static bool TryPushCachedObject(IntPtr L, object obj, Type viewType)
+        private static unsafe bool TryPushCachedObject(IntPtr L, object obj, Type viewType)
         {
             ObjectViewKey key = new ObjectViewKey(obj, viewType);
-            if (!s_objectViewRefs.TryGetValue(key, out int cacheKey))
+            if (!s_objectViewSlots.TryGetValue(key, out uint slotIndex))
             {
                 return false;
             }
 
             LuaDll.lua_rawgeti(L, LuaConsts.LuaRegistryIndex, s_objectCacheRef);
-            LuaDll.lua_rawgeti(L, -1, cacheKey);
+            LuaDataType type = LuaDll.lua_rawgeti(L, -1, slotIndex);
             LuaDll.lua_remove(L, -2);
 
-            if (!LuaDll.lua_isuserdata(L, -1))
-            {
-                LuaDll.lua_pop(L, 1);
-                InvalidateCacheEntry(L, key, cacheKey);
-                return false;
-            }
-
-            unsafe
+            if (type == LuaDataType.UserData)
             {
                 ZLuaObjectUserData* ud = (ZLuaObjectUserData*)LuaDll.lua_touserdata(L, -1);
-                ObjectSlot slot = ud != null ? s_objectSlots.Get(ud->SlotIndex) : default;
-                if (ud == null
-                    || !ReferenceEquals(slot.Obj, obj)
-                    || slot.ViewType != viewType
-                    || ud->SlotIndex == InvalidSlotIndex)
+                ObjectSlot slot = s_objectSlots.Get(slotIndex);
+                if (ud != null && ud->SlotIndex == slotIndex && ReferenceEquals(slot.Obj, obj) && slot.ViewType == viewType)
                 {
-                    LuaDll.lua_pop(L, 1);
-                    InvalidateCacheEntry(L, key, cacheKey);
-                    return false;
+                    return true;
                 }
             }
 
-            return true;
-        }
-
-        private static void AddToObjectCache(IntPtr L, object obj, Type viewType, int userdataIndex)
-        {
-            int absUserdataIndex = LuaDll.lua_absindex(L, userdataIndex);
-            ObjectViewKey key = new ObjectViewKey(obj, viewType);
-
-            if (s_objectViewRefs.TryGetValue(key, out int existing))
-            {
-                LuaDll.lua_rawgeti(L, LuaConsts.LuaRegistryIndex, s_objectCacheRef);
-                LuaDll.luaL_unref(L, -1, existing);
-                LuaDll.lua_pop(L, 1);
-                s_objectViewRefs.Remove(key);
-            }
-
-            LuaDll.lua_rawgeti(L, LuaConsts.LuaRegistryIndex, s_objectCacheRef);
-            LuaDll.lua_pushvalue(L, absUserdataIndex);
-            int cacheKey = LuaDll.luaL_ref(L, -2);
             LuaDll.lua_pop(L, 1);
-            s_objectViewRefs[key] = cacheKey;
-        }
-
-        private static void RemoveFromObjectCache(IntPtr L, object obj, Type viewType)
-        {
-            if (obj == null || viewType == null || s_objectCacheRef == LuaConsts.LuaNoRef)
-            {
-                return;
-            }
-
-            ObjectViewKey key = new ObjectViewKey(obj, viewType);
-            if (!s_objectViewRefs.TryGetValue(key, out int cacheKey))
-            {
-                return;
-            }
-
-            s_objectViewRefs.Remove(key);
-            LuaDll.lua_rawgeti(L, LuaConsts.LuaRegistryIndex, s_objectCacheRef);
-            LuaDll.luaL_unref(L, -1, cacheKey);
-            LuaDll.lua_pop(L, 1);
-        }
-
-        private static void InvalidateCacheEntry(IntPtr L, ObjectViewKey key, int cacheKey)
-        {
-            s_objectViewRefs.Remove(key);
-            LuaDll.lua_rawgeti(L, LuaConsts.LuaRegistryIndex, s_objectCacheRef);
-            LuaDll.luaL_unref(L, -1, cacheKey);
-            LuaDll.lua_pop(L, 1);
+            s_objectViewSlots.Remove(key);
+            return false;
         }
     }
 }
