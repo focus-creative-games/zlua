@@ -51,8 +51,7 @@ namespace ZLua.Marshaling
         internal static void PushInt8(IntPtr L, sbyte v) => LuaDll.lua_pushinteger(L, v);
         internal static sbyte PopInt8(IntPtr L, int idx)
         {
-            Expect(L, idx, LuaDataType.Number, "number");
-            long value = LuaDll.lua_tointeger(L, idx);
+            long value = PopInt64(L, idx);
             if (value < sbyte.MinValue || value > sbyte.MaxValue)
                 ThrowIntegerOutOfRange(idx, value, sbyte.MinValue, sbyte.MaxValue, "System.SByte");
             return (sbyte)value;
@@ -61,8 +60,7 @@ namespace ZLua.Marshaling
         internal static void PushUInt8(IntPtr L, byte v) => LuaDll.lua_pushinteger(L, v);
         internal static byte PopUInt8(IntPtr L, int idx)
         {
-            Expect(L, idx, LuaDataType.Number, "number");
-            long value = LuaDll.lua_tointeger(L, idx);
+            long value = PopInt64(L, idx);
             if (value < byte.MinValue || value > byte.MaxValue)
                 ThrowIntegerOutOfRange(idx, value, byte.MinValue, byte.MaxValue, "System.Byte");
             return (byte)value;
@@ -71,8 +69,7 @@ namespace ZLua.Marshaling
         internal static void PushInt16(IntPtr L, short v) => LuaDll.lua_pushinteger(L, v);
         internal static short PopInt16(IntPtr L, int idx)
         {
-            Expect(L, idx, LuaDataType.Number, "number");
-            long value = LuaDll.lua_tointeger(L, idx);
+            long value = PopInt64(L, idx);
             if (value < short.MinValue || value > short.MaxValue)
                 ThrowIntegerOutOfRange(idx, value, short.MinValue, short.MaxValue, "System.Int16");
             return (short)value;
@@ -81,8 +78,7 @@ namespace ZLua.Marshaling
         internal static void PushUInt16(IntPtr L, ushort v) => LuaDll.lua_pushinteger(L, v);
         internal static ushort PopUInt16(IntPtr L, int idx)
         {
-            Expect(L, idx, LuaDataType.Number, "number");
-            long value = LuaDll.lua_tointeger(L, idx);
+            long value = PopInt64(L, idx);
             if (value < ushort.MinValue || value > ushort.MaxValue)
                 ThrowIntegerOutOfRange(idx, value, ushort.MinValue, ushort.MaxValue, "System.UInt16");
             return (ushort)value;
@@ -91,8 +87,7 @@ namespace ZLua.Marshaling
         internal static void PushInt32(IntPtr L, int v) => LuaDll.lua_pushinteger(L, v);
         internal static int PopInt32(IntPtr L, int idx)
         {
-            Expect(L, idx, LuaDataType.Number, "number");
-            long value = LuaDll.lua_tointeger(L, idx);
+            long value = PopInt64(L, idx);
             if (value < int.MinValue || value > int.MaxValue)
                 ThrowIntegerOutOfRange(idx, value, int.MinValue, int.MaxValue, "System.Int32");
             return (int)value;
@@ -101,8 +96,7 @@ namespace ZLua.Marshaling
         internal static void PushUInt32(IntPtr L, uint v) => LuaDll.lua_pushinteger(L, v);
         internal static uint PopUInt32(IntPtr L, int idx)
         {
-            Expect(L, idx, LuaDataType.Number, "number");
-            long value = LuaDll.lua_tointeger(L, idx);
+            long value = PopInt64(L, idx);
             if (value < uint.MinValue || value > uint.MaxValue)
                 ThrowIntegerOutOfRange(idx, value, uint.MinValue, uint.MaxValue, "System.UInt32");
             return (uint)value;
@@ -112,25 +106,24 @@ namespace ZLua.Marshaling
         internal static long PopInt64(IntPtr L, int idx)
         {
             Expect(L, idx, LuaDataType.Number, "number");
-            return LuaDll.lua_tointeger(L, idx);
+            if (!LuaDll.TryReadInt64(L, idx, out long value))
+            {
+                LuaCallbackBoundary.Throw($"zlua argument mismatch: expected an integer in System.Int64 range at index {idx}");
+            }
+
+            return value;
         }
 
         internal static void PushUInt64(IntPtr L, ulong v) => LuaDll.lua_pushinteger(L, (long)v);
         internal static ulong PopUInt64(IntPtr L, int idx)
         {
             Expect(L, idx, LuaDataType.Number, "number");
-            if (LuaDll.lua_isinteger(L, idx) != 0)
+            if (!LuaDll.TryReadUInt64(L, idx, out ulong value))
             {
-                long signedValue = LuaDll.lua_tointeger(L, idx);
-                if (signedValue < 0)
-                    ThrowIntegerOutOfRange(idx, signedValue, 0, long.MaxValue, "System.UInt64");
-                return (ulong)signedValue;
+                LuaCallbackBoundary.Throw($"zlua argument mismatch: expected an integer in System.UInt64 range at index {idx}");
             }
 
-            double number = LuaDll.lua_tonumber(L, idx);
-            if (number < 0)
-                ThrowIntegerOutOfRange(idx, (long)number, 0, long.MaxValue, "System.UInt64");
-            return (ulong)number;
+            return value;
         }
 
         internal static void PushFloat(IntPtr L, float v) => LuaDll.lua_pushnumber(L, v);
@@ -150,15 +143,13 @@ namespace ZLua.Marshaling
         internal static void PushIntPtr(IntPtr L, IntPtr v) => LuaDll.lua_pushinteger(L, v.ToInt64());
         internal static IntPtr PopIntPtr(IntPtr L, int idx)
         {
-            Expect(L, idx, LuaDataType.Number, "number");
-            return new IntPtr(LuaDll.lua_tointeger(L, idx));
+            return new IntPtr(PopInt64(L, idx));
         }
 
         internal static void PushUIntPtr(IntPtr L, UIntPtr v) => LuaDll.lua_pushinteger(L, (long)v.ToUInt64());
         internal static UIntPtr PopUIntPtr(IntPtr L, int idx)
         {
-            Expect(L, idx, LuaDataType.Number, "number");
-            return new UIntPtr((ulong)LuaDll.lua_tointeger(L, idx));
+            return new UIntPtr(unchecked((ulong)PopInt64(L, idx)));
         }
 
         internal static void PushString(IntPtr L, string v)

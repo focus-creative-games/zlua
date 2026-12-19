@@ -380,7 +380,7 @@ namespace ZLua.Emit
 
                 // ImplicitEnum — below Identity / ImplicitNumeric for int32-range integers.
                 score = 12;
-                return true;
+                return LuaDll.TryReadInt64(L, index, out _);
             }
 
             if (declaredType == typeof(decimal))
@@ -408,7 +408,9 @@ namespace ZLua.Emit
                 if (declaredType == typeof(long) || declaredType == typeof(ulong))
                 {
                     score = 8; // ImplicitExtendedInteger
-                    return true;
+                    return declaredType == typeof(ulong)
+                        ? LuaDll.TryReadUInt64(L, index, out _)
+                        : LuaDll.TryReadInt64(L, index, out _);
                 }
 
                 if (declaredType == typeof(float) || declaredType == typeof(double))
@@ -419,7 +421,7 @@ namespace ZLua.Emit
 
                 // bool already handled; remaining integral primitives (incl. char/byte/…).
                 score = isLuaInteger ? 20 : 14; // Identity vs ImplicitNumeric
-                return true;
+                return isLuaInteger || LuaDll.TryReadInt64(L, index, out _);
             }
 
             if (declaredType == typeof(IntPtr) || declaredType == typeof(UIntPtr)
@@ -429,7 +431,7 @@ namespace ZLua.Emit
                     || luaType == LuaDataType.UserData || luaType == LuaDataType.Nil)
                 {
                     score = 5;
-                    return true;
+                    return luaType != LuaDataType.Number || LuaDll.TryReadInt64(L, index, out _);
                 }
 
                 return false;

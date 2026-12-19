@@ -62,111 +62,110 @@ namespace ZLua.Marshaling
             LuaDataType type = LuaDll.lua_type(L, objIndex);
             switch (type)
             {
-                case LuaDataType.Nil:
-                    return null;
+            case LuaDataType.Nil:
+                return null;
 
-                case LuaDataType.UserData:
+            case LuaDataType.UserData:
+            {
+                if (declaredType.IsArray)
                 {
-                    if (declaredType.IsArray)
+                    if (declaredType.GetArrayRank() == 1)
                     {
-                        if (declaredType.GetArrayRank() == 1)
-                        {
-                            return ArrayMarshal.PopSzArray(L, objIndex, declaredType);
-                        }
+                        return ArrayMarshal.PopSzArray(L, objIndex, declaredType);
                     }
-
-                    object obj = ObjectRegistry.Pop(L, objIndex);
-                    if (obj != null && !declaredType.IsInstanceOfType(obj) && !IsAssignableRuntime(declaredType, obj.GetType()))
-                    {
-                        LuaCallbackBoundary.Throw(
-                            $"zlua argument mismatch: object is not of type: {declaredType.FullName}");
-                    }
-
-                    return obj;
                 }
 
-                case LuaDataType.Boolean:
+                object obj = ObjectRegistry.Pop(L, objIndex);
+                if (obj != null && !declaredType.IsInstanceOfType(obj) && !IsAssignableRuntime(declaredType, obj.GetType()))
                 {
-                    if (!declaredType.IsAssignableFrom(typeof(bool)))
-                    {
-                        LuaCallbackBoundary.Throw("zlua argument mismatch: boolean value can only be assigned to boolean type");
-                    }
-
-                    return LuaDll.lua_toboolean(L, objIndex) != 0;
+                    LuaCallbackBoundary.Throw(
+                        $"zlua argument mismatch: object is not of type: {declaredType.FullName}");
                 }
 
-                case LuaDataType.Number:
+                return obj;
+            }
+
+            case LuaDataType.Boolean:
+            {
+                if (!declaredType.IsAssignableFrom(typeof(bool)))
                 {
-                    if (LuaDll.lua_isinteger(L, objIndex) != 0)
+                    LuaCallbackBoundary.Throw("zlua argument mismatch: boolean value can only be assigned to boolean type");
+                }
+
+                return LuaDll.lua_toboolean(L, objIndex) != 0;
+            }
+
+            case LuaDataType.Number:
+            {
+                if (LuaDll.lua_isinteger(L, objIndex) != 0 && LuaDll.TryReadInt64(L, objIndex, out long wide))
+                {
+                    if (wide >= int.MinValue && wide <= int.MaxValue)
                     {
-                        long wide = LuaDll.lua_tointeger(L, objIndex);
-                        if (wide >= int.MinValue && wide <= int.MaxValue)
-                        {
-                            if (!declaredType.IsAssignableFrom(typeof(int)))
-                            {
-                                LuaCallbackBoundary.Throw(
-                                    "zlua argument mismatch: number value can only be assigned to int32 type");
-                            }
-
-                            return (int)wide;
-                        }
-
-                        if (!declaredType.IsAssignableFrom(typeof(long)))
+                        if (!declaredType.IsAssignableFrom(typeof(int)))
                         {
                             LuaCallbackBoundary.Throw(
-                                "zlua argument mismatch: integer out of int32 range requires int64-compatible target");
+                                "zlua argument mismatch: number value can only be assigned to int32 type");
                         }
 
-                        return wide;
+                        return (int)wide;
                     }
 
-                    if (!declaredType.IsAssignableFrom(typeof(double)))
+                    if (!declaredType.IsAssignableFrom(typeof(long)))
                     {
-                        LuaCallbackBoundary.Throw("zlua argument mismatch: number value can only be assigned to double type");
+                        LuaCallbackBoundary.Throw(
+                            "zlua argument mismatch: integer out of int32 range requires int64-compatible target");
                     }
 
-                    return LuaDll.lua_tonumber(L, objIndex);
+                    return wide;
                 }
 
-                case LuaDataType.String:
+                if (!declaredType.IsAssignableFrom(typeof(double)))
                 {
-                    if (!declaredType.IsAssignableFrom(typeof(string)))
-                    {
-                        LuaCallbackBoundary.Throw("zlua argument mismatch: string value can only be assigned to string type");
-                    }
-
-                    return LuaDllExtension.tostring(L, objIndex);
+                    LuaCallbackBoundary.Throw("zlua argument mismatch: number value can only be assigned to double type");
                 }
 
-                case LuaDataType.Table:
+                return LuaDll.lua_tonumber(L, objIndex);
+            }
+
+            case LuaDataType.String:
+            {
+                if (!declaredType.IsAssignableFrom(typeof(string)))
                 {
-                    if (declaredType.IsArray)
-                    {
-                        if (declaredType.GetArrayRank() == 1)
-                        {
-                            return ArrayMarshal.PopSzArray(L, objIndex, declaredType);
-                        }
-
-                        LuaCallbackBoundary.Throw("zlua not supported: mdarray cannot be popped from a table");
-                    }
-
-                    LuaCallbackBoundary.Throw("zlua argument mismatch: table value can only be assigned to array type");
-                    return null;
+                    LuaCallbackBoundary.Throw("zlua argument mismatch: string value can only be assigned to string type");
                 }
 
-                case LuaDataType.Function:
+                return LuaDllExtension.tostring(L, objIndex);
+            }
+
+            case LuaDataType.Table:
+            {
+                if (declaredType.IsArray)
                 {
-                    if (!typeof(Delegate).IsAssignableFrom(declaredType))
+                    if (declaredType.GetArrayRank() == 1)
                     {
-                        LuaCallbackBoundary.Throw("zlua argument mismatch: function value can only be assigned to delegate type");
+                        return ArrayMarshal.PopSzArray(L, objIndex, declaredType);
                     }
 
-                    return DelegateMarshal.Pop(L, objIndex, declaredType);
+                    LuaCallbackBoundary.Throw("zlua not supported: mdarray cannot be popped from a table");
                 }
 
-                default:
-                    LuaCallbackBoundary.Throw($"zlua argument mismatch: unsupported object type: {type}");
-                    return null;
+                LuaCallbackBoundary.Throw("zlua argument mismatch: table value can only be assigned to array type");
+                return null;
+            }
+
+            case LuaDataType.Function:
+            {
+                if (!typeof(Delegate).IsAssignableFrom(declaredType))
+                {
+                    LuaCallbackBoundary.Throw("zlua argument mismatch: function value can only be assigned to delegate type");
+                }
+
+                return DelegateMarshal.Pop(L, objIndex, declaredType);
+            }
+
+            default:
+                LuaCallbackBoundary.Throw($"zlua argument mismatch: unsupported object type: {type}");
+                return null;
             }
         }
 

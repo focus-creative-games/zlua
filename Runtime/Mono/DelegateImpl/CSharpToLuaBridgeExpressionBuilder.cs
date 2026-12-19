@@ -23,6 +23,7 @@ using System.Collections.Generic;
 using System.Linq.Expressions;
 using System.Reflection;
 using ZLua;
+using ZLua.Emit;
 using ZLua.Marshaling;
 using ZLua.Utils;
 
@@ -62,10 +63,6 @@ namespace ZLua.DelegateImpl
 
         private static readonly MethodInfo LuaToBoolean = typeof(LuaDll).GetMethod(
             nameof(LuaDll.lua_toboolean),
-            new[] { typeof(IntPtr), typeof(int) });
-
-        private static readonly MethodInfo LuaToInteger = typeof(LuaDll).GetMethod(
-            nameof(LuaDll.lua_tointeger),
             new[] { typeof(IntPtr), typeof(int) });
 
         private static readonly MethodInfo LuaToNumber = typeof(LuaDll).GetMethod(
@@ -521,58 +518,6 @@ namespace ZLua.DelegateImpl
                     Expression.Call(LuaToBoolean, luaStateParam, Expression.Constant(-1)),
                     Expression.Constant(0));
             }
-            else if (unwrapped == typeof(char))
-            {
-                popResult = Expression.Convert(
-                    Expression.Call(LuaToInteger, luaStateParam, Expression.Constant(-1)),
-                    typeof(char));
-            }
-            else if (unwrapped == typeof(byte))
-            {
-                popResult = Expression.Convert(
-                    Expression.Call(LuaToInteger, luaStateParam, Expression.Constant(-1)),
-                    typeof(byte));
-            }
-            else if (unwrapped == typeof(sbyte))
-            {
-                popResult = Expression.Convert(
-                    Expression.Call(LuaToInteger, luaStateParam, Expression.Constant(-1)),
-                    typeof(sbyte));
-            }
-            else if (unwrapped == typeof(short))
-            {
-                popResult = Expression.Convert(
-                    Expression.Call(LuaToInteger, luaStateParam, Expression.Constant(-1)),
-                    typeof(short));
-            }
-            else if (unwrapped == typeof(ushort))
-            {
-                popResult = Expression.Convert(
-                    Expression.Call(LuaToInteger, luaStateParam, Expression.Constant(-1)),
-                    typeof(ushort));
-            }
-            else if (unwrapped == typeof(int))
-            {
-                popResult = Expression.Convert(
-                    Expression.Call(LuaToInteger, luaStateParam, Expression.Constant(-1)),
-                    typeof(int));
-            }
-            else if (unwrapped == typeof(uint))
-            {
-                popResult = Expression.Convert(
-                    Expression.Call(LuaToInteger, luaStateParam, Expression.Constant(-1)),
-                    typeof(uint));
-            }
-            else if (unwrapped == typeof(long))
-            {
-                popResult = Expression.Call(LuaToInteger, luaStateParam, Expression.Constant(-1));
-            }
-            else if (unwrapped == typeof(ulong))
-            {
-                popResult = Expression.Convert(
-                    Expression.Call(LuaToInteger, luaStateParam, Expression.Constant(-1)),
-                    typeof(ulong));
-            }
             else if (unwrapped == typeof(float))
             {
                 popResult = Expression.Convert(
@@ -583,19 +528,10 @@ namespace ZLua.DelegateImpl
             {
                 popResult = Expression.Call(LuaToNumber, luaStateParam, Expression.Constant(-1));
             }
-            else if (unwrapped == typeof(IntPtr))
+            else if (unwrapped.IsPrimitive || unwrapped.IsEnum)
             {
-                popResult = Expression.New(
-                    typeof(IntPtr).GetConstructor(new[] { typeof(long) }),
-                    Expression.Call(LuaToInteger, luaStateParam, Expression.Constant(-1)));
-            }
-            else if (unwrapped == typeof(UIntPtr))
-            {
-                popResult = Expression.New(
-                    typeof(UIntPtr).GetConstructor(new[] { typeof(ulong) }),
-                    Expression.Convert(
-                        Expression.Call(LuaToInteger, luaStateParam, Expression.Constant(-1)),
-                        typeof(ulong)));
+                // Use the same checked integer readers as Lua-to-C# arguments without boxing.
+                popResult = TypedBridgeEmit.PopArg(luaStateParam, Expression.Constant(-1), unwrapped);
             }
             else if (unwrapped == typeof(string))
             {

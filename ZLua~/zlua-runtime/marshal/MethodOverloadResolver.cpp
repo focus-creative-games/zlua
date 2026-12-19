@@ -94,7 +94,11 @@ static ConversionKind GetConversionKind(lua_State* L, int index, const MarshalMe
     {
         if (luaType == LUA_TNUMBER)
         {
-            return lua_isinteger(L, index) ? ConversionKind::Identity : ConversionKind::ImplicitNumeric;
+            if (lua_isinteger(L, index))
+                return ConversionKind::Identity;
+            int64_t value;
+            if (zlua_try_read_int64(L, index, value))
+                return ConversionKind::ImplicitNumeric;
         }
         break;
     }
@@ -105,7 +109,10 @@ static ConversionKind GetConversionKind(lua_State* L, int index, const MarshalMe
     {
         if (luaType == LUA_TNUMBER)
         {
-            return ConversionKind::ImplicitExtendedInteger;
+            int64_t signedValue;
+            uint64_t unsignedValue;
+            if (paramType->type == IL2CPP_TYPE_U8 ? zlua_try_read_uint64(L, index, unsignedValue) : zlua_try_read_int64(L, index, signedValue))
+                return ConversionKind::ImplicitExtendedInteger;
         }
         break;
     }
@@ -233,7 +240,8 @@ static ConversionKind GetConversionKind(lua_State* L, int index, const MarshalMe
         Il2CppClass* klass = paramMeta->typeKlass;
         if (klass->enumtype)
         {
-            if (luaType == LUA_TNUMBER)
+            int64_t value;
+            if (luaType == LUA_TNUMBER && zlua_try_read_int64(L, index, value))
             {
                 return ConversionKind::ImplicitEnum;
             }
@@ -352,8 +360,8 @@ static MarshalMetaInfo MakeElementMeta(const MarshalMetaInfo* arrayMeta)
     return elem;
 }
 
-static ConversionScore ComputeMethodConversionScore(lua_State* L, int32_t argStart, int32_t argCount, const MethodMarshalCtx* method,
-                                                    int* outOptionalUsed, int* outParamsExpanded, int* outParamsKind)
+static ConversionScore ComputeMethodConversionScore(lua_State* L, int32_t argStart, int32_t argCount, const MethodMarshalCtx* method, int* outOptionalUsed, int* outParamsExpanded,
+                                                    int* outParamsKind)
 {
     ConversionScore bestConversionScore = {ConversionKind::Identity, 0};
     int optionalUsed = 0;
@@ -470,8 +478,7 @@ static ConversionScore ComputeMethodConversionScore(lua_State* L, int32_t argSta
     return bestConversionScore;
 }
 
-static MethodOverloadResolutionResult FindBestMatchMethod(lua_State* L, const MethodMarshalCtx** methods, size_t methodCount, int32_t argStart,
-                                                          int32_t argCount)
+static MethodOverloadResolutionResult FindBestMatchMethod(lua_State* L, const MethodMarshalCtx** methods, size_t methodCount, int32_t argStart, int32_t argCount)
 {
     const MethodMarshalCtx* bestMethod = nullptr;
     ConversionScore bestConversionScore = {ConversionKind::NotConvertible, 0};
@@ -490,8 +497,7 @@ static MethodOverloadResolutionResult FindBestMatchMethod(lua_State* L, const Me
         int optionalUsed = 0;
         int paramsExpanded = 0;
         int paramsKind = 0;
-        ConversionScore conversionScore =
-            ComputeMethodConversionScore(L, argStart, argCount, method, &optionalUsed, &paramsExpanded, &paramsKind);
+        ConversionScore conversionScore = ComputeMethodConversionScore(L, argStart, argCount, method, &optionalUsed, &paramsExpanded, &paramsKind);
         if (conversionScore.kind == ConversionKind::NotConvertible)
         {
             continue;
@@ -499,13 +505,11 @@ static MethodOverloadResolutionResult FindBestMatchMethod(lua_State* L, const Me
 
         const bool betterKind = conversionScore.kind < bestConversionScore.kind;
         const bool betterScore = conversionScore.kind == bestConversionScore.kind && conversionScore.score < bestConversionScore.score;
-        const bool betterOptional = conversionScore.kind == bestConversionScore.kind && conversionScore.score == bestConversionScore.score
-                                    && optionalUsed < bestOptionalUsed;
-        const bool betterParamsExpanded = conversionScore.kind == bestConversionScore.kind && conversionScore.score == bestConversionScore.score
-                                          && optionalUsed == bestOptionalUsed && paramsExpanded < bestParamsExpanded;
-        const bool betterParamsKind = conversionScore.kind == bestConversionScore.kind && conversionScore.score == bestConversionScore.score
-                                      && optionalUsed == bestOptionalUsed && paramsExpanded == bestParamsExpanded
-                                      && paramsKind < bestParamsKind;
+        const bool betterOptional = conversionScore.kind == bestConversionScore.kind && conversionScore.score == bestConversionScore.score && optionalUsed < bestOptionalUsed;
+        const bool betterParamsExpanded = conversionScore.kind == bestConversionScore.kind && conversionScore.score == bestConversionScore.score &&
+                                          optionalUsed == bestOptionalUsed && paramsExpanded < bestParamsExpanded;
+        const bool betterParamsKind = conversionScore.kind == bestConversionScore.kind && conversionScore.score == bestConversionScore.score && optionalUsed == bestOptionalUsed &&
+                                      paramsExpanded == bestParamsExpanded && paramsKind < bestParamsKind;
 
         if (bestMethod == nullptr || betterKind || betterScore || betterOptional || betterParamsExpanded || betterParamsKind)
         {
@@ -516,17 +520,15 @@ static MethodOverloadResolutionResult FindBestMatchMethod(lua_State* L, const Me
             bestMethod = method;
             bestConversionCount = 1;
         }
-        else if (conversionScore.kind == bestConversionScore.kind && conversionScore.score == bestConversionScore.score
-                 && optionalUsed == bestOptionalUsed && paramsExpanded == bestParamsExpanded && paramsKind == bestParamsKind)
+        else if (conversionScore.kind == bestConversionScore.kind && conversionScore.score == bestConversionScore.score && optionalUsed == bestOptionalUsed &&
+                 paramsExpanded == bestParamsExpanded && paramsKind == bestParamsKind)
         {
             bestConversionCount++;
         }
     }
     if (bestMethod != nullptr)
     {
-        return MethodOverloadResolutionResult{
-            bestMethod,
-            bestConversionCount == 1 ? MethodOverloadResolutionKind::BestMatch : MethodOverloadResolutionKind::Ambiguous};
+        return MethodOverloadResolutionResult{bestMethod, bestConversionCount == 1 ? MethodOverloadResolutionKind::BestMatch : MethodOverloadResolutionKind::Ambiguous};
     }
     return MethodOverloadResolutionResult{nullptr, MethodOverloadResolutionKind::None};
 }
@@ -535,7 +537,7 @@ bool MethodOverloadResolver::IsApplicable(lua_State* L, const MethodMarshalCtx* 
 {
     if (method == nullptr)
         return false;
-    const MethodMarshalCtx* methods[1] = { method };
+    const MethodMarshalCtx* methods[1] = {method};
     MethodOverloadResolutionResult result = FindBestMatchMethod(L, methods, 1, argStart, argCount);
     return result.kind == MethodOverloadResolutionKind::BestMatch;
 }

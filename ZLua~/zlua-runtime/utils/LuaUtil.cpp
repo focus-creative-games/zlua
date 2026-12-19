@@ -18,7 +18,6 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-#include <cmath>
 #include <string>
 
 #include "LuaUtil.h"
@@ -47,20 +46,11 @@ int ProtectedLuaDoString(lua_State* L, const char* chunk)
 
 bool LuaUtil::IsStrictLuaInteger(lua_State* L, int index, lua_Integer& value)
 {
-    if (lua_isinteger(L, index))
-    {
-        value = lua_tointeger(L, index);
-        return true;
-    }
-    if (!lua_isnumber(L, index))
+    int64_t wide;
+    if (lua_type(L, index) != LUA_TNUMBER || !zlua_try_read_int64(L, index, wide) || wide < LUA_MININTEGER || wide > LUA_MAXINTEGER)
         return false;
 
-    const lua_Number number = lua_tonumber(L, index);
-    lua_Number intPart = 0.0;
-    if (std::modf(number, &intPart) != 0.0)
-        return false;
-
-    value = (lua_Integer)intPart;
+    value = static_cast<lua_Integer>(wide);
     return true;
 }
 

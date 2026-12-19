@@ -382,6 +382,51 @@ namespace ZLua
         }
 #endif
 
+#if !ZLUA_MONO_LUA_PRE53
+        [DllImport(LUA_DLL, EntryPoint = "lua_tointegerx", CallingConvention = CALLING_CONVENTION)]
+        private static extern long ReadInteger(IntPtr luaState, int index, out int success);
+#endif
+
+        // Callers check LUA_TNUMBER first so numeric strings are never coerced.
+        internal static bool TryReadInt64(IntPtr luaState, int index, out long value)
+        {
+#if ZLUA_MONO_LUA_PRE53
+            // Legacy lua_tointeger can truncate through a 32-bit lane. Check before casting.
+            double n = lua_tonumber(luaState, index);
+            if (n >= long.MinValue && n < 9223372036854775808.0 && n == Math.Truncate(n))
+            {
+                value = (long)n;
+                return true;
+            }
+
+            value = 0;
+            return false;
+#else
+            value = ReadInteger(luaState, index, out int success);
+            return success != 0;
+#endif
+        }
+
+        internal static bool TryReadUInt64(IntPtr luaState, int index, out ulong value)
+        {
+            if (TryReadInt64(luaState, index, out long signed))
+            {
+                value = unchecked((ulong)signed);
+                return signed >= 0;
+            }
+
+            // Doubles in [2^63, 2^64) have no fractional bits. 2^64 itself is not representable as ulong.
+            double n = lua_tonumber(luaState, index);
+            if (n >= 9223372036854775808.0 && n < 18446744073709551616.0)
+            {
+                value = (ulong)n;
+                return true;
+            }
+
+            value = 0;
+            return false;
+        }
+
 #if ZLUA_MONO_LUA_PRE53
         // lua_isinteger is Lua 5.3+.
         public static int lua_isinteger(IntPtr luaState, int index)
@@ -391,8 +436,7 @@ namespace ZLua
                 return 0;
             }
 
-            double n = lua_tonumber(luaState, index);
-            return n == Math.Floor(n) ? 1 : 0;
+            return TryReadInt64(luaState, index, out _) ? 1 : 0;
         }
 #else
         [DllImport(LUA_DLL, CallingConvention = CALLING_CONVENTION)]

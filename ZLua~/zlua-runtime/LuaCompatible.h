@@ -48,6 +48,7 @@ extern "C"
 #include "lua/lua.hpp"
 #endif
 
+#include <cmath>
 #include <stdint.h>
 
 namespace zlua
@@ -69,46 +70,52 @@ int ProtectedLuaDoString(lua_State* L, const char* chunk);
 #define LUA_MININTEGER ((lua_Integer)INTPTR_MIN)
 #endif
 
-/* Lua 5.3+: lua_isinteger. Approximate: number equal to its integer truncation. */
+// Callers check LUA_TNUMBER first so numeric strings are never coerced.
+inline bool zlua_try_read_int64(lua_State* L, int idx, int64_t& value)
+{
+#if ZLUA_USE_LUAJIT || (ZLUA_LUA_API_FAMILY < 503)
+    // Legacy lua_tointeger may truncate through a 32-bit lane. Check before casting.
+    const lua_Number n = lua_tonumber(L, idx);
+    if (!(n >= -9223372036854775808.0 && n < 9223372036854775808.0 && n == std::trunc(n)))
+        return false;
+    value = static_cast<int64_t>(n);
+    return true;
+#else
+    int success = 0;
+    value = lua_tointegerx(L, idx, &success);
+    return success != 0;
+#endif
+}
+
+inline bool zlua_try_read_uint64(lua_State* L, int idx, uint64_t& value)
+{
+    int64_t signedValue;
+    if (zlua_try_read_int64(L, idx, signedValue))
+    {
+        if (signedValue < 0)
+            return false;
+        value = static_cast<uint64_t>(signedValue);
+        return true;
+    }
+
+    // Doubles in [2^63, 2^64) have no fractional bits. The upper bound must be exclusive.
+    const lua_Number n = lua_tonumber(L, idx);
+    if (!(n >= 9223372036854775808.0 && n < 18446744073709551616.0))
+        return false;
+    value = static_cast<uint64_t>(n);
+    return true;
+}
+
 #if ZLUA_USE_LUAJIT || (ZLUA_LUA_API_FAMILY < 503)
 #if !defined(lua_isinteger)
 inline int zlua_lua_isinteger(lua_State* L, int idx)
 {
-    if (lua_type(L, idx) != LUA_TNUMBER)
-        return 0;
-    const lua_Number n = lua_tonumber(L, idx);
-    return n == (lua_Number)(lua_Integer)n;
+    int64_t value;
+    return lua_type(L, idx) == LUA_TNUMBER && zlua_try_read_int64(L, idx, value);
 }
 #define lua_isinteger(L, i) zlua_lua_isinteger((L), (i))
 #endif
 #endif
-
-/*
- * Read a Lua number as int64/uint64.
- * Lua 5.1/5.2: lua_tointeger uses lua_number2integer; with LUA_IEEE754TRICK that
- * macro only materializes a 32-bit lane even when lua_Integer is 64-bit (Win64/LP64).
- * Values outside int32 then become 0 / garbage. Use tonumber cast instead.
- * Lua 5.3+ has a real integer subtype; lua_tointeger is correct there.
- */
-inline int64_t zlua_to_int64(lua_State* L, int idx)
-{
-#if ZLUA_USE_LUAJIT || (ZLUA_LUA_API_FAMILY < 503)
-    return (int64_t)lua_tonumber(L, idx);
-#else
-    return (int64_t)lua_tointeger(L, idx);
-#endif
-}
-
-inline uint64_t zlua_to_uint64(lua_State* L, int idx)
-{
-#if ZLUA_USE_LUAJIT || (ZLUA_LUA_API_FAMILY < 503)
-    return (uint64_t)lua_tonumber(L, idx);
-#else
-    if (lua_isinteger(L, idx))
-        return (uint64_t)lua_tointeger(L, idx);
-    return (uint64_t)lua_tonumber(L, idx);
-#endif
-}
 
 /* Lua 5.2+: lua_absindex. */
 #if ZLUA_USE_LUAJIT || (ZLUA_LUA_API_FAMILY < 502)
