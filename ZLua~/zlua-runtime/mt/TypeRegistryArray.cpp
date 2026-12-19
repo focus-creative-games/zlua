@@ -25,6 +25,7 @@
 #include "TypeRegistryCommon.h"
 
 #include "../LuaConsts.h"
+#include "../utils/LuaException.h"
 #include "../utils/LuaStackGuard.h"
 #include "../utils/LuaUtil.h"
 #include "../marshal/TypedMarshal.h"
@@ -267,11 +268,27 @@ static int ArrayInstanceSet(lua_State* L)
     return 0;
 }
 
+template <lua_CFunction Callback>
+static int GuardArrayCallback(lua_State* L)
+{
+    Il2CppExceptionWrapper error(nullptr);
+    try
+    {
+        return Callback(L);
+    }
+    catch (const Il2CppExceptionWrapper& e)
+    {
+        error.ex = e.ex;
+    }
+    // lua_error may longjmp. Leave the C++ handler first and report on the calling coroutine.
+    return LuaException::CallLuaError(L, error);
+}
+
 static void RegisterArrayElementAccessMethods(lua_State* L, Il2CppClass* klass)
 {
     TypeBinding* binding = MetaBinding::EnsureBinding(L, klass);
-    TypeRegistryCommon::RegisterNativeInstanceMethod(L, binding, "get", ArrayInstanceGet);
-    TypeRegistryCommon::RegisterNativeInstanceMethod(L, binding, "set", ArrayInstanceSet);
+    TypeRegistryCommon::RegisterNativeInstanceMethod(L, binding, "get", GuardArrayCallback<ArrayInstanceGet>);
+    TypeRegistryCommon::RegisterNativeInstanceMethod(L, binding, "set", GuardArrayCallback<ArrayInstanceSet>);
 }
 
 void TypeRegistryArray::CreateTypeTable(lua_State* L, Il2CppClass* klass)
@@ -287,7 +304,7 @@ void TypeRegistryArray::CreateTypeTable(lua_State* L, Il2CppClass* klass)
     TypeRegistryCommon::AttachReferenceInstanceMetatable(L, klass, typeTableIndex, binding);
     // both szarray and mdarray support __len
     lua_getfield(L, typeTableIndex, LuaConsts::ByObjInstanceMt);
-    lua_pushcfunction(L, ArrayInstanceLen);
+    lua_pushcfunction(L, GuardArrayCallback<ArrayInstanceLen>);
     lua_setfield(L, -2, LuaConsts::MetaLen);
     lua_pop(L, 1);
 
