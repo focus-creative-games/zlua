@@ -20,6 +20,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using System.Text;
 using ZLua.Emit;
@@ -321,11 +322,7 @@ namespace ZLua.Mt
             BindingFlags flags = BindingFlags.Public | BindingFlags.DeclaredOnly
                 | (isStatic ? BindingFlags.Static : BindingFlags.Instance);
 
-            Type walk = ownerType;
-            while (walk != null
-                   && walk != typeof(object)
-                   && walk != typeof(ValueType)
-                   && walk != typeof(Enum))
+            foreach (Type walk in MemberHierarchy(ownerType))
             {
                 MethodInfo[] methods = walk.GetMethods(flags);
                 for (int i = 0; i < methods.Length; i++)
@@ -345,8 +342,6 @@ namespace ZLua.Mt
                         return true;
                     }
                 }
-
-                walk = walk.BaseType;
             }
 
             return false;
@@ -461,13 +456,37 @@ namespace ZLua.Mt
             }
         }
 
+        private static IEnumerable<Type> MemberHierarchy(Type type)
+        {
+            if (type.IsInterface)
+            {
+                yield return type;
+                // GetInterfaces returns each ancestor once, in unspecified order. A derived
+                // interface always has more ancestors than any of its own bases.
+                foreach (Type parent in type.GetInterfaces()
+                    .OrderByDescending(t => t.GetInterfaces().Length)
+                    .ThenBy(t => t.FullName, StringComparer.Ordinal))
+                {
+                    yield return parent;
+                }
+                yield break;
+            }
+
+            for (Type walk = type; walk != null && walk != typeof(object) && walk != typeof(ValueType) && walk != typeof(Enum); walk = walk.BaseType)
+            {
+                yield return walk;
+            }
+        }
+
         private static void CollectMethods(TypeBinding binding, Type type)
         {
-            // Include inherited public methods (virtual dispatch view uses declared-type facade later).
-            MethodInfo[] methods = type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static);
-            for (int i = 0; i < methods.Length; i++)
+            // Class reflection already includes inherited methods. Interface reflection does not.
+            IEnumerable<MethodInfo> methods = type.IsInterface
+                ? MemberHierarchy(type).SelectMany(t => t.GetMethods(PublicDeclared))
+                : type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static);
+            var seen = type.IsInterface ? new HashSet<(bool, string, int, string)>() : null;
+            foreach (MethodInfo method in methods)
             {
-                MethodInfo method = methods[i];
                 if (method.IsConstructor)
                 {
                     continue;
@@ -489,6 +508,11 @@ namespace ZLua.Mt
 
                 // Spec: [LuaAlias] / XML alias replaces MethodInfo.Name (do not also keep the default name).
                 string finalName = GetLuaFinalName(method);
+                if (seen != null && !seen.Add((method.IsStatic, finalName, method.GetGenericArguments().Length, BuildMethodSignatureKey(method))))
+                {
+                    continue;
+                }
+
                 Dictionary<string, MetaInfo> map = method.IsStatic
                     ? binding.StaticMap
                     : binding.ByObjInstanceMap;
@@ -590,8 +614,7 @@ namespace ZLua.Mt
             var result = new List<Type>();
             var seen = new HashSet<Type>();
 
-            Type walk = type;
-            while (walk != null && walk != typeof(object) && walk != typeof(ValueType) && walk != typeof(Enum))
+            foreach (Type walk in MemberHierarchy(type))
             {
                 object[] attrs = walk.GetCustomAttributes(typeof(LuaExtensionAttribute), inherit: false);
                 for (int i = 0; i < attrs.Length; i++)
@@ -632,8 +655,6 @@ namespace ZLua.Mt
                         }
                     }
                 }
-
-                walk = walk.BaseType;
             }
 
             return result;
@@ -677,8 +698,7 @@ namespace ZLua.Mt
         private static void CollectFieldsAndProperties(TypeBinding binding, Type type)
         {
             // Flatten inheritance: walk from most-derived to base; first wins.
-            Type walk = type;
-            while (walk != null && walk != typeof(object) && walk != typeof(ValueType) && walk != typeof(Enum))
+            foreach (Type walk in MemberHierarchy(type))
             {
                 FieldInfo[] fields = walk.GetFields(PublicDeclared);
                 for (int i = 0; i < fields.Length; i++)
@@ -747,8 +767,6 @@ namespace ZLua.Mt
                         binding.ByValInstanceMap[prop.Name] = info;
                     }
                 }
-
-                walk = walk.BaseType;
             }
         }
 
