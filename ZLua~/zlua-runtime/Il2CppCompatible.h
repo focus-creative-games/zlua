@@ -93,22 +93,6 @@ inline bool CustomAttributeHandleHasAttribute(Il2CppMetadataCustomAttributeHandl
     return il2cpp::vm::Reflection::HasAttribute(handle, attributeClass);
 }
 
-// Array::IndexFromIndices exists from ~Unity 2022.3.24; earlier 2022.3.x versions use the same formula.
-inline il2cpp_array_size_t ArrayIndexFromIndices(Il2CppArray* array, const int32_t* indices)
-{
-#if ZLUA_UNITY_VERSION < 20220324
-    Il2CppClass* ac = array->klass;
-    il2cpp_array_size_t pos = (il2cpp_array_size_t)(indices[0] - array->bounds[0].lower_bound);
-    for (int32_t i = 1; i < ac->rank; i++)
-    {
-        pos = pos * array->bounds[i].length + (il2cpp_array_size_t)(indices[i] - array->bounds[i].lower_bound);
-    }
-    return pos;
-#else
-    return il2cpp::vm::Array::IndexFromIndices(array, indices);
-#endif
-}
-
 // Equivalent to IsGeneric && !IsInflated across supported Unity versions.
 inline bool ZLuaIsGenericTypeDefinition(const Il2CppClass* klass)
 {

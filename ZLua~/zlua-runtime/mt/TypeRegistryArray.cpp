@@ -18,8 +18,6 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-#include <vector>
-
 #include "TypeRegistryArray.h"
 
 #include "MetaBinding.h"
@@ -82,13 +80,22 @@ static il2cpp_array_size_t ResolveFlatIndex(lua_State* L, Il2CppArray* array, in
         return (il2cpp_array_size_t)index;
     }
 
-    std::vector<int32_t> indices((size_t)rank);
+    // Check each coordinate before flattening so invalid indices cannot cancel across dimensions.
+    il2cpp_array_size_t flatIndex = 0;
     for (int i = 0; i < rank; ++i)
     {
-        if (!TryReadIntIndex(L, indexStart + i, &indices[(size_t)i]))
+        int32_t index = 0;
+        if (!TryReadIntIndex(L, indexStart + i, &index))
             luaL_error(L, "zlua: expected integer indices");
+
+        const Il2CppArrayBounds& bounds = array->bounds[i];
+        const int64_t offset = static_cast<int64_t>(index) - bounds.lower_bound;
+        if (ZLUA_UNLIKELY(offset < 0 || static_cast<uint64_t>(offset) >= bounds.length))
+            luaL_error(L, "zlua: array index out of range: %d (dimension %d)", index, i);
+
+        flatIndex = flatIndex * bounds.length + static_cast<il2cpp_array_size_t>(offset);
     }
-    return ArrayIndexFromIndices(array, indices.data());
+    return flatIndex;
 }
 
 static int PushArrayElement(lua_State* L, Il2CppArray* array, il2cpp_array_size_t arrayIndex)
