@@ -72,9 +72,9 @@ namespace ZLua.Marshaling
             case LuaDataType.Function:
             {
                 LuaEnv env = LuaEnv.Active;
-                if (env == null)
+                if (env == null || !env.IsAlive)
                 {
-                    LuaCallbackBoundary.Throw("zlua internal error: no active LuaEnv");
+                    LuaCallbackBoundary.Throw("zlua: cannot bind a delegate without a live LuaEnv");
                 }
 
                 int funcRef = LuaDelegateBinder.CreateFunctionRef(L, index);

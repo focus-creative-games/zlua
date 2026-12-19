@@ -37,9 +37,8 @@ namespace ZLua.Marshaling
             _ = L;
         }
 
-        internal static void Shutdown(IntPtr L)
+        internal static void Shutdown()
         {
-            _ = L;
             s_boxedByUserData.Clear();
         }
 

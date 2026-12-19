@@ -161,15 +161,11 @@ namespace ZLua.Marshaling
             s_objectCacheRef = LuaDll.luaL_ref(L, LuaConsts.LuaRegistryIndex);
         }
 
-        internal static void Shutdown(IntPtr L)
+        internal static void Shutdown()
         {
             s_objectViewSlots.Clear();
             s_objectSlots.Clear();
-            if (s_objectCacheRef != LuaConsts.LuaNoRef)
-            {
-                LuaDll.luaL_unref(L, LuaConsts.LuaRegistryIndex, s_objectCacheRef);
-                s_objectCacheRef = LuaConsts.LuaNoRef;
-            }
+            s_objectCacheRef = LuaConsts.LuaNoRef;
         }
 
         internal static void Push(IntPtr L, object obj, Type viewType, int metatableRefIndex)

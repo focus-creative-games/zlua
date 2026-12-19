@@ -64,6 +64,11 @@ namespace ZLua
         public static void Reset(Func<string, object> moduleLoader)
         {
             LuaMainThread.EnsureMainThread();
+            if (_luaEnv != null && _luaEnv.IsClosing)
+            {
+                throw new InvalidOperationException("Cannot reset ZLua while lua_close is running.");
+            }
+
             ShutdownState();
             CreateEnv(moduleLoader);
         }
@@ -71,20 +76,28 @@ namespace ZLua
         private static void CreateEnv(Func<string, object> moduleLoader)
         {
             _luaEnv = new LuaEnv();
-            _luaEnv.SetModuleLoader(moduleLoader);
-            _luaEnv.LoadBuiltinGlobals();
+            try
+            {
+                _luaEnv.SetModuleLoader(moduleLoader);
+                _luaEnv.LoadBuiltinGlobals();
 #if UNITY_EDITOR
-            LoadMarshalAsXmlFromSettings();
-            LoadLuaAliasXmlFromSettings();
-            LoadLuaExtensionXmlFromSettings();
+                LoadMarshalAsXmlFromSettings();
+                LoadLuaAliasXmlFromSettings();
+                LoadLuaExtensionXmlFromSettings();
 #endif
-            AssemblyRegistry.EnsureCSharpRoot();
-            ZLuaLib.RegisterGlobals(_luaEnv);
-            _luaEnv.EnsureBuiltinZLuaLib();
-            DelegateBridges.Warmup();
+                AssemblyRegistry.EnsureCSharpRoot();
+                ZLuaLib.RegisterGlobals(_luaEnv);
+                _luaEnv.EnsureBuiltinZLuaLib();
+                DelegateBridges.Warmup();
 #if UNITY_EDITOR
-            TryStartEmmyDebuggerFromSettings();
+                TryStartEmmyDebuggerFromSettings();
 #endif
+            }
+            catch
+            {
+                ShutdownState();
+                throw;
+            }
         }
 
         private static void ShutdownState()

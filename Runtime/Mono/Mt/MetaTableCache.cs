@@ -48,34 +48,12 @@ namespace ZLua.Mt
             MetatableHooks.PushByValMetatable = PushByValMetatable;
         }
 
-        internal static void Shutdown(IntPtr L)
+        internal static void Shutdown()
         {
-            foreach (KeyValuePair<Type, int> kv in s_byValMetatableRefs)
-            {
-                LuaDll.luaL_unref(L, LuaConsts.LuaRegistryIndex, kv.Value);
-            }
-
             s_byValMetatableRefs.Clear();
-
-            foreach (KeyValuePair<Type, int> kv in s_byObjMetatableRefs)
-            {
-                LuaDll.luaL_unref(L, LuaConsts.LuaRegistryIndex, kv.Value);
-            }
-
             s_byObjMetatableRefs.Clear();
-
-            if (s_byValCacheRef != LuaConsts.LuaNoRef)
-            {
-                LuaDll.luaL_unref(L, LuaConsts.LuaRegistryIndex, s_byValCacheRef);
-                s_byValCacheRef = LuaConsts.LuaNoRef;
-            }
-
-            if (s_byObjCacheRef != LuaConsts.LuaNoRef)
-            {
-                LuaDll.luaL_unref(L, LuaConsts.LuaRegistryIndex, s_byObjCacheRef);
-                s_byObjCacheRef = LuaConsts.LuaNoRef;
-            }
-
+            s_byValCacheRef = LuaConsts.LuaNoRef;
+            s_byObjCacheRef = LuaConsts.LuaNoRef;
             MetatableHooks.PushByObjMetatable = null;
             MetatableHooks.PushByValMetatable = null;
         }

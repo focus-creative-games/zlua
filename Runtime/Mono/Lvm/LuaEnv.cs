@@ -67,6 +67,7 @@ namespace ZLua.Lvm
         internal static LuaEnv Active => s_activeEnv;
 
         internal bool IsAlive => !_disposed && _state != IntPtr.Zero;
+        internal bool IsClosing => _disposed && _state != IntPtr.Zero;
 
         internal int ErrorHandlerRef => EnsureErrorHandlerRef();
 
@@ -79,16 +80,25 @@ namespace ZLua.Lvm
                 throw new InvalidOperationException("Failed to create lua_State.");
             }
 
-            // Load Lua DLL first, then bind JIT mono gate (no-op on PUC-Rio).
-            LuaCallbackGate.EnsureInitialized();
+            try
+            {
+                // Load Lua DLL first, then bind JIT mono gate (no-op on PUC-Rio).
+                LuaCallbackGate.EnsureInitialized();
 
-            LuaDll.luaL_openlibs(_state);
-            RegisterPrint();
-            ObjectRegistry.Initialize(_state);
-            StructRegistry.Initialize(_state);
-            MetaTableCache.Initialize(_state);
-            TypeMemberLuaIndexer.EnsureLoaded(_state);
-            s_activeEnv = this;
+                LuaDll.luaL_openlibs(_state);
+                RegisterPrint();
+                ObjectRegistry.Initialize(_state);
+                StructRegistry.Initialize(_state);
+                MetaTableCache.Initialize(_state);
+                TypeMemberLuaIndexer.EnsureLoaded(_state);
+                s_activeEnv = this;
+            }
+            catch
+            {
+                // Lua states are main-thread owned. Never defer a partial state to a finalizer.
+                Dispose();
+                throw;
+            }
         }
 
         public void SetModuleLoader(Func<string, object> moduleLoader)
@@ -378,63 +388,36 @@ namespace ZLua.Lvm
                 return;
             }
 
+            // Reject new host calls, but keep the registries, pins and active environment
+            // available to existing Lua closures until the last __gc callback has returned.
             _disposed = true;
-            if (_state != IntPtr.Zero)
-            {
-                LuaPrintBuffer.ForceFlushAll();
-                ProcessPendingRefReleases();
-
-                foreach (int functionRef in _moduleFunctionRefs.Values)
-                {
-                    LuaDll.luaL_unref(_state, LuaConsts.LuaRegistryIndex, functionRef);
-                }
-
-                _moduleFunctionRefs.Clear();
-
-                foreach (int moduleRef in _moduleRefs.Values)
-                {
-                    LuaDll.luaL_unref(_state, LuaConsts.LuaRegistryIndex, moduleRef);
-                }
-
-                _moduleRefs.Clear();
-
-                TypeMemberLuaIndexer.Shutdown(_state);
-                MetaTableCache.Shutdown(_state);
-                StructRegistry.Shutdown(_state);
-                ObjectRegistry.Shutdown(_state);
-                // State-local caches / bindings that must not survive lua_close / Reset.
-                TypeRegistry.Shutdown();
-                MethodEmitter.Shutdown();
-                MetaBinding.Shutdown();
-                CompositeSpecialized.Shutdown();
-                ClosurePin.Shutdown();
-                StructOpaqueScope.Shutdown();
-
-                if (_errorHandlerRef != LuaConsts.LuaNoRef)
-                {
-                    LuaDll.luaL_unref(_state, LuaConsts.LuaRegistryIndex, _errorHandlerRef);
-                    _errorHandlerRef = LuaConsts.LuaNoRef;
-                }
-
-                // Keep tostring available to __gc callbacks that print during lua_close.
-                // Closing the registry releases the cached function as well.
-                LuaDll.lua_close(_state);
-                _displayStringRef = LuaConsts.LuaNoRef;
-                _printTracebackRef = LuaConsts.LuaNoRef;
-                _state = IntPtr.Zero;
-            }
-
+            LuaDll.lua_close(_state);
+            _state = IntPtr.Zero;
             if (s_activeEnv == this)
             {
                 s_activeEnv = null;
             }
 
-            GC.SuppressFinalize(this);
-        }
-
-        ~LuaEnv()
-        {
-            Dispose();
+            // lua_close already released every registry reference. Only clear managed state here.
+            _moduleFunctionRefs.Clear();
+            _moduleRefs.Clear();
+            _moduleLoader = null;
+            _moduleLookupRef = LuaConsts.LuaNoRef;
+            _errorHandlerRef = LuaConsts.LuaNoRef;
+            _displayStringRef = LuaConsts.LuaNoRef;
+            _printTracebackRef = LuaConsts.LuaNoRef;
+            ProcessPendingRefReleases();
+            TypeMemberLuaIndexer.Shutdown();
+            MetaTableCache.Shutdown();
+            StructRegistry.Shutdown();
+            ObjectRegistry.Shutdown();
+            TypeRegistry.Shutdown();
+            MethodEmitter.Shutdown();
+            MetaBinding.Shutdown();
+            CompositeSpecialized.Shutdown();
+            ClosurePin.Shutdown();
+            StructOpaqueScope.Shutdown();
+            LuaPrintBuffer.ForceFlushAll();
         }
 
         private bool HasZLuaTypesTable()
