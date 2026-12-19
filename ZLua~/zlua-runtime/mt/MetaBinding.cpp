@@ -56,6 +56,7 @@
 #include "vm/Method.h"
 #include "vm/Type.h"
 #include "vm/Object.h"
+#include "utils/MemoryPool.h"
 #include "vm/Parameter.h"
 #include "gc/GarbageCollector.h"
 #include "il2cpp-tabledefs.h"
@@ -67,6 +68,20 @@ namespace zlua
 using MethodGroupMap = std::unordered_map<const char*, std::vector<const MethodInfo*>, CsStringHash, CsStringEqual>;
 
 static std::unordered_map<Il2CppClass*, TypeBinding*> s_bindings;
+
+// The metadata keys and member layouts survive Reset. Node addresses remain stable across rehash.
+static std::unordered_map<const FieldInfo*, FieldMarshalCtx> s_fields;
+static std::unordered_map<const PropertyInfo*, PropertyMarshalCtx> s_properties;
+
+// Dispatch groups and GTAP wrappers can refer to a specific TypeBinding or Lua closure.
+static il2cpp::utils::MemoryPool* s_dispatchPool = nullptr;
+
+static void* AllocateDispatchData(size_t size)
+{
+    if (s_dispatchPool == nullptr)
+        s_dispatchPool = new il2cpp::utils::MemoryPool();
+    return s_dispatchPool->Calloc(1, size);
+}
 
 static std::unordered_set<const char*, CsStringHash, CsStringEqual> s_methodAliasKeys;
 
@@ -549,7 +564,7 @@ static int CreateGtapWrapperClosureRef(lua_State* L, const TypeBinding* binding,
                                        bool isByVal)
 {
     IL2CPP_ASSERT(!openMethods.empty());
-    GtapMethodCtx* gtap = LuaMetadataAlloc::MallocAnyZeroed<GtapMethodCtx>();
+    GtapMethodCtx* gtap = static_cast<GtapMethodCtx*>(AllocateDispatchData(sizeof(GtapMethodCtx)));
     gtap->binding = binding;
     gtap->isStatic = isStatic;
     gtap->isByVal = isByVal;
@@ -571,7 +586,7 @@ static int CreateGtapWrapperClosureRef(lua_State* L, const TypeBinding* binding,
         lua_pop(L, 2);
     }
     gtap->openCount = openMethods.size();
-    gtap->openMethods = LuaMetadataAlloc::CallocArray<const MethodInfo*>(openMethods.size());
+    gtap->openMethods = static_cast<const MethodInfo**>(AllocateDispatchData(sizeof(const MethodInfo*) * openMethods.size()));
     for (size_t i = 0; i < openMethods.size(); ++i)
         gtap->openMethods[i] = openMethods[i];
 
@@ -885,10 +900,17 @@ static void RegisterFields(lua_State* L, Il2CppClass* klass, NameMetaMap& instan
 
         MetaInfo info = {};
         info.kind = MetaKind::Field;
-        FieldMarshalCtx* ctx = LuaMetadataAlloc::MallocAnyZeroed<FieldMarshalCtx>();
-        ctx->meta = MarshalMeta::Create(L, field);
-        SetupFieldAddressOrInstanceOffset(*ctx, field, isStatic);
-        info.field = ctx;
+        auto existing = s_fields.find(field);
+        if (existing != s_fields.end())
+        {
+            info.field = &existing->second;
+            map[field->name] = info;
+            continue;
+        }
+        FieldMarshalCtx value = {};
+        value.meta = MarshalMeta::Create(L, field);
+        SetupFieldAddressOrInstanceOffset(value, field, isStatic);
+        info.field = &s_fields.emplace(field, value).first->second;
         map[field->name] = info;
     }
 }
@@ -910,35 +932,42 @@ static void RegisterProperties(lua_State* L, Il2CppClass* klass, NameMetaMap& in
         MetaInfo info = {};
         info.kind = MetaKind::Property;
 
-        PropertyMarshalCtx* pmCtx = LuaMetadataAlloc::MallocAnyZeroed<PropertyMarshalCtx>();
-        pmCtx->property = property;
+        auto existing = s_properties.find(property);
+        if (existing != s_properties.end())
+        {
+            info.property = &existing->second;
+            map[property->name] = info;
+            continue;
+        }
+        PropertyMarshalCtx value = {};
+        value.property = property;
         const Il2CppType* type = MetadataUtil::GetPropertyReturnType(property);
-        pmCtx->valueTypeKlass = il2cpp::vm::Class::FromIl2CppType(type, true);
-        pmCtx->meta = MarshalMeta::Create(L, property);
+        value.valueTypeKlass = il2cpp::vm::Class::FromIl2CppType(type, true);
+        value.meta = MarshalMeta::Create(L, property);
 
-        PropertyAccessor accessor = PropertyBridge::ResolvePropertyAccessor(property, isStatic, pmCtx->meta);
+        PropertyAccessor accessor = PropertyBridge::ResolvePropertyAccessor(property, isStatic, value.meta);
 
         if (property->get != nullptr)
         {
-            pmCtx->getter = accessor.getter;
-            pmCtx->getterSealed = MetadataUtil::IsMethodSealed(property->get, /*byVal*/ false);
+            value.getter = accessor.getter;
+            value.getterSealed = MetadataUtil::IsMethodSealed(property->get, /*byVal*/ false);
         }
         else
         {
-            pmCtx->getter = nullptr;
-            pmCtx->getterSealed = true;
+            value.getter = nullptr;
+            value.getterSealed = true;
         }
         if (property->set != nullptr)
         {
-            pmCtx->setter = accessor.setter;
-            pmCtx->setterSealed = MetadataUtil::IsMethodSealed(property->set, /*byVal*/ false);
+            value.setter = accessor.setter;
+            value.setterSealed = MetadataUtil::IsMethodSealed(property->set, /*byVal*/ false);
         }
         else
         {
-            pmCtx->setter = nullptr;
-            pmCtx->setterSealed = true;
+            value.setter = nullptr;
+            value.setterSealed = true;
         }
-        info.property = pmCtx;
+        info.property = &s_properties.emplace(property, value).first->second;
         map[property->name] = info;
     }
 }
@@ -978,7 +1007,7 @@ static MethodGroups* CreateMethodGroups(lua_State* L, const std::vector<const Me
 
     // Single allocation: MethodGroups header + MethodGroup structs + all MethodMarshalCtx* arrays.
     const size_t blockSize = sizeof(MethodGroups) + methodGroupCount * sizeof(MethodGroup) + totalPtrCount * sizeof(const MethodMarshalCtx*);
-    uint8_t* block = static_cast<uint8_t*>(LuaMetadataAlloc::MallocZeroed(blockSize));
+    uint8_t* block = static_cast<uint8_t*>(AllocateDispatchData(blockSize));
     MethodGroups* groups = reinterpret_cast<MethodGroups*>(block);
     uint8_t* cursor = block + sizeof(MethodGroups);
 
@@ -1406,17 +1435,12 @@ bool MetaBinding::TryFindOpenGenericMethod(lua_State* L, Il2CppClass* ownerKlass
 
 void MetaBinding::ShutdownState()
 {
-    // Method MetaInfo.closureRef values are luaL_ref numbers for the closing lua_State.
-    // Drop TypeBindings only so EnsureBinding rebuilds closures against the next state.
-    //
-    // Do not clear s_methodMarshalShared or free *MarshalCtx: they are process-level,
-    // keyed by stable MethodInfo*/metadata, allocated from LuaMetadataAlloc (bump pool with
-    // no per-object Free). Reset must keep them (01-HOST-API / 10-LIFETIME: Il2Cpp process
-    // Bridge/binding tables survive Reset). Pool chunks are released only when
-    // LuaMetadataAlloc::Shutdown runs at process teardown.
+    // lua_close has finished. Keep process-wide method and member layouts for the next state.
     for (auto& kv : s_bindings)
         delete kv.second;
     s_bindings.clear();
+    delete s_dispatchPool;
+    s_dispatchPool = nullptr;
 }
 
 } // namespace zlua
