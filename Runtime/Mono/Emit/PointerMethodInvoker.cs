@@ -121,13 +121,13 @@ namespace ZLua.Emit
 
         private static void EmitLoadArgumentFromObjectArray(ILGenerator il, Type parameterType, int index)
         {
-            Type targetType = Nullable.GetUnderlyingType(parameterType) ?? parameterType;
-            if (targetType.IsByRef)
+            // unbox.any Nullable<T> accepts both null and boxed T and preserves the call signature.
+            if (parameterType.IsByRef)
             {
                 throw new NotSupportedException($"pointer invoke does not support by-ref parameter {parameterType.FullName}");
             }
 
-            if (PointerMarshal.IsPointerLikeType(targetType))
+            if (PointerMarshal.IsPointerLikeType(parameterType))
             {
                 EmitLoadObjectArrayElement(il, index);
                 il.Emit(OpCodes.Call, PointerArgToNativeIntMethod);
@@ -135,21 +135,21 @@ namespace ZLua.Emit
                 return;
             }
 
-            if (targetType.IsEnum)
+            if (parameterType.IsEnum)
             {
                 EmitLoadObjectArrayElement(il, index);
-                il.Emit(OpCodes.Unbox_Any, targetType);
+                il.Emit(OpCodes.Unbox_Any, parameterType);
                 return;
             }
 
-            if (targetType.IsValueType)
+            if (parameterType.IsValueType)
             {
                 EmitLoadObjectArrayElement(il, index);
-                il.Emit(OpCodes.Unbox_Any, targetType);
+                il.Emit(OpCodes.Unbox_Any, parameterType);
                 return;
             }
 
-            EmitLoadReferenceArgument(il, targetType, index);
+            EmitLoadReferenceArgument(il, parameterType, index);
         }
 
         private static void EmitLoadObjectArrayElement(ILGenerator il, int index)

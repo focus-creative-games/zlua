@@ -185,8 +185,8 @@ namespace ZLua.Emit
 
         private static void EmitLoadArg(ILGenerator il, Type parameterType, int index)
         {
-            Type targetType = Nullable.GetUnderlyingType(parameterType) ?? parameterType;
-            if (targetType.IsByRef)
+            // unbox.any Nullable<T> accepts both null and boxed T and preserves the call signature.
+            if (parameterType.IsByRef)
             {
                 throw new NotSupportedException($"zlua byval invoke: by-ref parameter {parameterType.FullName}");
             }
@@ -195,16 +195,16 @@ namespace ZLua.Emit
             il.Emit(OpCodes.Ldc_I4, index);
             il.Emit(OpCodes.Ldelem_Ref);
 
-            if (PointerMarshal.IsPointerLikeType(targetType))
+            if (PointerMarshal.IsPointerLikeType(parameterType))
             {
                 il.Emit(OpCodes.Call, PointerArgToNativeIntMethod);
                 il.Emit(OpCodes.Conv_I);
                 return;
             }
 
-            if (targetType.IsEnum || targetType.IsValueType)
+            if (parameterType.IsEnum || parameterType.IsValueType)
             {
-                il.Emit(OpCodes.Unbox_Any, targetType);
+                il.Emit(OpCodes.Unbox_Any, parameterType);
                 return;
             }
 
@@ -216,7 +216,7 @@ namespace ZLua.Emit
             il.Emit(OpCodes.Ldnull);
             il.Emit(OpCodes.Br_S, done);
             il.MarkLabel(hasValue);
-            il.Emit(OpCodes.Castclass, targetType);
+            il.Emit(OpCodes.Castclass, parameterType);
             il.MarkLabel(done);
         }
 
