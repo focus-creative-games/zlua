@@ -60,19 +60,19 @@ namespace ZLua.Marshaling
             LuaDataType valueType = LuaDll.lua_type(L, index);
             switch (valueType)
             {
-                case LuaDataType.Nil:
-                    return null;
+            case LuaDataType.Nil:
+                return null;
 
-                case LuaDataType.Table:
-                    return PopFromTable(L, index, arrayType);
+            case LuaDataType.Table:
+                return PopFromTable(L, index, arrayType);
 
-                case LuaDataType.UserData:
-                    return PopFromArrayObject(L, index, arrayType);
+            case LuaDataType.UserData:
+                return PopFromArrayObject(L, index, arrayType);
 
-                default:
-                    LuaCallbackBoundary.Throw(
-                        $"zlua argument mismatch: expected array or table, got: {valueType}");
-                    return null;
+            default:
+                LuaCallbackBoundary.Throw(
+                    $"zlua argument mismatch: expected array or table, got: {valueType}");
+                return null;
             }
         }
 
@@ -120,6 +120,13 @@ namespace ZLua.Marshaling
         internal static void PushElement1D(IntPtr L, Array array, int index)
         {
             Type elementType = array.GetType().GetElementType();
+            // Rank-one T[*] is not castable to T[], even for primitive elements.
+            if (!array.GetType().IsSZArray)
+            {
+                TypedMarshal.PushObject(L, array.GetValue(index), elementType);
+                return;
+            }
+
             if (elementType == typeof(bool))
             {
                 PrimitiveMarshal.PushBool(L, ((bool[])array)[index]);
@@ -212,6 +219,13 @@ namespace ZLua.Marshaling
         /// </summary>
         internal static void SetElement1D(IntPtr L, Array array, int index, int valueStackIndex, Type elementType)
         {
+            if (!array.GetType().IsSZArray)
+            {
+                object element = TypedMarshal.PopObject(L, valueStackIndex, elementType);
+                array.SetValue(CoerceToElementType(element, elementType), index);
+                return;
+            }
+
             if (elementType == typeof(bool))
             {
                 ((bool[])array)[index] = PrimitiveMarshal.PopBool(L, valueStackIndex);

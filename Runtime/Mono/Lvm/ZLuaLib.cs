@@ -444,7 +444,7 @@ namespace ZLua.Lvm
             try
             {
                 Type arrayType = TypeRegistry.ResolveTypeArg(L, 1);
-                if (arrayType == null || !arrayType.IsArray || arrayType.GetArrayRank() != 1)
+                if (arrayType == null || !arrayType.IsArray || !IsSzArrayType(arrayType))
                 {
                     LuaCallbackBoundary.Throw("zlua.new_szarray_by_szarray_type expects szarray type table");
                 }
@@ -484,7 +484,7 @@ namespace ZLua.Lvm
             try
             {
                 Type arrayType = TypeRegistry.ResolveTypeArg(L, 1);
-                if (arrayType == null || !arrayType.IsArray || arrayType.GetArrayRank() < 2)
+                if (arrayType == null || !arrayType.IsArray || IsSzArrayType(arrayType))
                 {
                     LuaCallbackBoundary.Throw("zlua.new_mdarray_by_mdarray_type expects mdarray type table");
                 }
@@ -924,7 +924,7 @@ namespace ZLua.Lvm
                 return false;
             }
 
-            for (int i = 1;; i++)
+            for (int i = 1; ; i++)
             {
                 LuaDll.lua_rawgeti(L, index, i);
                 if (LuaDll.lua_isnil(L, -1))
